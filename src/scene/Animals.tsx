@@ -1,96 +1,374 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import * as T from 'three'
-import { makeFigure, disposeFigure } from './figures'
-import { loader, disposeModel, type SceneProps, type Station } from './assets'
+import { Html } from '@react-three/drei'
+import * as THREE from 'three'
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { SPECIES, SPECIES_BY_ID, type SpeciesId } from '../data/species'
+import type { Diorama, Spot } from './parse'
+import { animalTaps, disposeObject, gltfLoader, spawnEffect } from './runtime'
+import { useGame, type Mood } from '../store/game'
+import { sfx } from '../audio/sound'
 
-const faceAngles:Record<string,number>={elephant:-.33,giraffe:-.65,lion:.48,rhino:2.68,leopard:.54,zebra:-.23,cheetah:2.71,hippo:-.55,buffalo:2.65,wildebeest:2.91}
-const heights:Record<string,number>={elephant:1.38,giraffe:2.12,lion:.84,rhino:1.05,leopard:.68,zebra:1.14,cheetah:.73,hippo:.70,buffalo:1.0,wildebeest:1.00}
-const sizes:Record<string,number>={elephant:1.27,giraffe:1.08,lion:1.25,rhino:1.25,leopard:1.26,zebra:1.24,cheetah:1.30,hippo:1.38,buffalo:1.26,wildebeest:1.25}
+/** Model height in board units (the jeep is ~0.6 tall). */
+const HEIGHT: Record<SpeciesId, number> = {
+  elephant: 0.95, giraffe: 1.5, lion: 0.45, rhino: 0.56, leopard: 0.36,
+  zebra: 0.5, cheetah: 0.38, hippo: 0.42, buffalo: 0.5, wildebeest: 0.48,
+}
 
-export function Animal({stop,src,reaction,onTouch,small=false}:{
-  stop:Station,src?:string,reaction:SceneProps['reaction'],onTouch:()=>void,small?:boolean
-}) {
-  const id=stop.id
-  const figure=useMemo(()=>makeFigure(id),[id])
-  useEffect(()=>()=>disposeFigure(figure),[figure])
-  const [asset,setAsset]=useState<GLTF|null>(null)
-  const visible=useRef<T.Group>(null), ring=useRef<T.Mesh>(null), hit=useRef<T.Group>(null)
-  const clock=useRef(0), start=useRef(-50), level=useRef('calm')
-  const mixer=useRef<T.AnimationMixer|null>(null)
-  const actions=useRef<Record<string,T.AnimationAction>>({})
-  const lastTick=useRef(-1)
-  const seed=id.charCodeAt(0)*.381+(small?1.8:0)
-  const active=reaction?.id===id?reaction:null
-  useEffect(()=>{
-    if(!src) {setAsset(null);return}
-    let alive=true,model:GLTF|undefined
-    void loader.loadAsync(src).then(g=>{
-      model=g
-      if(!alive) {disposeModel(g.scene);return}
-      const b=new T.Box3().setFromObject(g.scene), size=b.getSize(new T.Vector3()),center=b.getCenter(new T.Vector3())
-      const k=heights[id]/Math.max(.01,size.y)
-      g.scene.scale.multiplyScalar(k)
-      g.scene.position.set(-center.x*k,-b.min.y*k,-center.z*k)
-      g.scene.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=true;o.receiveShadow=true}})
-      const m=new T.AnimationMixer(g.scene);mixer.current=m
-      actions.current=Object.fromEntries(g.animations.map(c=>[c.name.toLowerCase(),m.clipAction(c)]))
-      const idle=Object.keys(actions.current).find(n=>n.includes('idle'))
-      if(idle) actions.current[idle].play()
-      setAsset(g)
-    }).catch(()=>{if(alive)setAsset(null)})
-    return ()=>{alive=false; mixer.current?.stopAllAction();mixer.current=null;actions.current={};if(model)disposeModel(model.scene)}
-  },[id,src])
-  useEffect(()=>{
-    if(!active || active.tick===lastTick.current) return
-    lastTick.current=active.tick;start.current=clock.current;level.current=active.level
-    const name=Object.keys(actions.current).find(n=>n.includes(active.level==='angry'?'angry':'calm'))
-    if(name){const action=actions.current[name];action.reset().setLoop(T.LoopOnce,1).fadeIn(.10).play()}
-  },[active])
-  useFrame((_,dt)=>{
-    if(!visible.current || !ring.current) return
-    const step=Math.min(dt,.065);clock.current+=step;const t=clock.current
-    const since=t-start.current, angry=level.current==='angry'
-    const duration=angry?2.7:1.9
-    const envelope=since<duration?Math.sin(Math.PI*since/duration):0
-    const beat=Math.sin(t*(angry?9:4)+seed)*envelope, quiet=Math.sin(t*1.8+seed)
-    const gait=angry && ['cheetah','zebra','rhino','wildebeest','elephant'].includes(id)?envelope:0
-    const pace=id==='cheetah'?1.08:id==='rhino'?.44:.33
-    const travel=gait*Math.sin(2*Math.PI*since/duration)*pace
-    visible.current.position.set(travel, id==='leopard'&&angry?envelope*.40:gait*Math.abs(Math.sin(t*10))*.05, gait*Math.cos(2*Math.PI*since/duration)*.13)
-    visible.current.rotation.y=faceAngles[id]+seed*.0001+envelope*(id==='zebra'&&angry?.85:.21)*Math.sin(since*3.8)
-    visible.current.rotation.z=angry && id==='hippo'?envelope*.12:0
-    mixer.current?.update(step)
-    if(!asset){
-      figure.head.rotation.z=quiet*.018+beat*(id==='giraffe'?.24:.135)+(id==='lion'&&angry?.22*envelope:0)
-      figure.head.rotation.y=Math.sin(t*.9+seed)*.04+beat*.13
-      figure.tail.rotation.x=Math.sin(t*2.3+seed)*.27+beat*.43
-      figure.tail.rotation.z=angry&&id==='lion'?envelope*.65:quiet*.037
-      figure.ears.forEach((e,i)=>{e.rotation.y=(i===0?-1:1)*(.08*quiet+(id==='elephant'?.68:.26)*beat)})
-      figure.trim.rotation.z=id==='elephant'?(quiet*.05+envelope*(angry?.62:.37)):0
-      figure.legs.forEach((leg,i)=>{leg.rotation.z=gait*Math.sin(t*12+(i===0||i===3?Math.PI:0))*.47})
+// Doc FSM: Idle → Curious (one tap) → Temperament (three quick taps) → Cooldown → Idle.
+type Phase = 'idle' | 'curious' | 'temperament' | 'cooldown'
+type Motion = 'none' | 'charge' | 'circle' | 'sprint' | 'hop' | 'perch' | 'dive' | 'step' | 'rear'
+
+interface Move { motion: Motion; duration: number; distance?: number; clip?: 'calm' | 'angry' | 'walk'; herd?: boolean }
+const MOVES: Record<SpeciesId, Record<Mood, Move>> = {
+  elephant: { calm: { motion: 'none', duration: 2.2, clip: 'calm' }, angry: { motion: 'charge', distance: 0.7, duration: 2.8, clip: 'angry' } },
+  giraffe: { calm: { motion: 'none', duration: 2.4, clip: 'calm' }, angry: { motion: 'rear', duration: 3.0, clip: 'angry' } },
+  lion: { calm: { motion: 'none', duration: 2.4, clip: 'calm' }, angry: { motion: 'rear', duration: 2.6, clip: 'angry' } },
+  rhino: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'charge', distance: 1.2, duration: 3.2, clip: 'angry' } },
+  leopard: { calm: { motion: 'none', duration: 2.2, clip: 'calm' }, angry: { motion: 'perch', duration: 5.0, clip: 'walk' } },
+  zebra: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'circle', distance: 0.45, duration: 2.8, clip: 'angry', herd: true } },
+  cheetah: { calm: { motion: 'hop', duration: 3.2, clip: 'calm' }, angry: { motion: 'sprint', distance: 1.4, duration: 3.4, clip: 'walk' } },
+  hippo: { calm: { motion: 'dive', duration: 2.4, clip: 'calm' }, angry: { motion: 'rear', duration: 2.6, clip: 'angry' } },
+  buffalo: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'step', distance: 0.35, duration: 3.0, clip: 'angry', herd: true } },
+  wildebeest: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'step', distance: 0.8, duration: 3.0, clip: 'walk', herd: true } },
+}
+
+type ClipKey = 'idle' | 'calm' | 'angry' | 'walk'
+
+interface Instance {
+  home: THREE.Group
+  pivot: THREE.Group
+  model: THREE.Object3D
+  mixer: THREE.AnimationMixer | null
+  actions: Partial<Record<ClipKey, THREE.AnimationAction>>
+  phase: number
+  /** Clip that is playing or fading in; the others are fading out or stopped. */
+  current: ClipKey | null
+  /** Set once a charge or step turns round into its walk-back half. */
+  backing: boolean
+}
+
+function findClips(mixer: THREE.AnimationMixer, clips: THREE.AnimationClip[]) {
+  const pick = (re: RegExp) => clips.find(c => re.test(c.name))
+  const out: Instance['actions'] = {}
+  const map: [keyof Instance['actions'], RegExp][] = [['idle', /idle/i], ['calm', /calm|curious/i], ['angry', /angry|temper/i], ['walk', /walk|run|trot/i]]
+  for (const [k, re] of map) { const c = pick(re); if (c) out[k] = mixer.clipAction(c) }
+  return out
+}
+
+function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number): Instance {
+  const home = new THREE.Group()
+  home.position.copy(spot.position)
+  home.rotation.y = spot.yaw
+  const pivot = new THREE.Group()
+  home.add(pivot)
+  const inst: Instance = { home, pivot, model: new THREE.Group(), mixer: null, actions: {}, phase, current: null, backing: false }
+  if (src) {
+    const model = cloneSkinned(src.scene)
+    // Skinned bounds are computed through the bones, so their world matrices must be current.
+    model.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(model)
+    const size = box.getSize(new THREE.Vector3())
+    const k = (HEIGHT[id] * spot.scale) / Math.max(0.001, size.y)
+    model.scale.multiplyScalar(k)
+    const c = box.getCenter(new THREE.Vector3())
+    model.position.set(-c.x * k, -box.min.y * k, -c.z * k)
+    model.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true } })
+    const mixer = new THREE.AnimationMixer(model)
+    inst.model = model
+    inst.mixer = mixer
+    inst.actions = findClips(mixer, src.animations)
+    // A one-shot clip holds its last frame (clampWhenFinished) and then hands over to idle, so the
+    // skeleton never falls back to its bind pose while the programmed motion is still running.
+    mixer.addEventListener('finished', e => {
+      if (inst.current && inst.current !== 'idle' && e.action === inst.actions[inst.current] && !inst.backing) crossTo(inst, 'idle', { fade: 0.35 })
+    })
+    const idle = inst.actions.idle
+    if (idle) {
+      idle.play()
+      idle.time = phase * idle.getClip().duration
+      inst.current = 'idle'
     }
-    ring.current.visible=envelope>.02 && !small
-    ring.current.scale.setScalar(.40+((since%1.0)/1.0)*1.52)
-    ;(ring.current.material as T.MeshBasicMaterial).opacity=(1-(since%1.0))*.51*envelope
+  }
+  pivot.add(inst.model)
+  return inst
+}
+
+/** Cross-fades to a clip. Weights always sum to 1, so no frame mixes in the bind pose. */
+function crossTo(inst: Instance, key: ClipKey, { once = false, timeScale = 1, fade = 0.25 } = {}) {
+  const next = inst.actions[key]
+  if (!next) return false
+  const prev = inst.current ? inst.actions[inst.current] : undefined
+  if (prev === next && next.isRunning()) {
+    // Same clip still playing (a second tap, or walk turning into walk-back): keep it, only set direction.
+    next.setEffectiveTimeScale(timeScale)
+    return true
+  }
+  next.reset()
+  next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity)
+  next.clampWhenFinished = once
+  next.setEffectiveTimeScale(timeScale)
+  next.setEffectiveWeight(1)
+  next.play()
+  if (prev && prev !== next) next.crossFadeFrom(prev, fade, false)
+  else if (!prev) next.fadeIn(fade)
+  inst.current = key
+  return true
+}
+
+function playOnce(inst: Instance, which: 'calm' | 'angry' | 'walk' | undefined) {
+  if (!which) return
+  inst.backing = false
+  crossTo(inst, which, { once: which !== 'walk', fade: 0.2 })
+}
+
+function backToIdle(inst: Instance) {
+  inst.backing = false
+  crossTo(inst, 'idle', { fade: 0.3 })
+}
+
+/** Charges and steps come back the way they went: for the return half the animal walks backwards. */
+function turnBack(inst: Instance, move: Move, k: number) {
+  if (inst.backing || k < 0.5 || (move.motion !== 'charge' && move.motion !== 'step')) return
+  inst.backing = true
+  if (!crossTo(inst, 'walk', { timeScale: -1, fade: 0.25 })) crossTo(inst, 'idle', { fade: 0.3 })
+}
+
+const ease = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)))
+
+function fxFor(id: SpeciesId, mood: Mood, at: THREE.Vector3, head: THREE.Vector3) {
+  const angry = mood === 'angry'
+  switch (id) {
+    case 'elephant':
+      spawnEffect({ kind: 'ring', position: at, color: '#cfe6ff', radius: angry ? 3.2 : 1.2, count: angry ? 5 : 2, duration: 2.0 })
+      if (angry) useGame.getState().shakeCamera()
+      break
+    case 'giraffe':
+      spawnEffect({ kind: 'radar', position: head, color: '#9fe3ff', radius: angry ? 1.6 : 0.6, count: angry ? 4 : 2, height: 0.5, duration: 1.8 })
+      if (angry) useGame.getState().alertFrom('giraffe')
+      break
+    case 'lion':
+      if (angry) { spawnEffect({ kind: 'pulse', position: head, color: '#f7c35a', radius: 4.5, count: 4, duration: 1.6 }); useGame.getState().shakeCamera() }
+      else spawnEffect({ kind: 'sparkle', position: head, color: '#ffe08a', count: 10, duration: 1.2 })
+      break
+    case 'rhino':
+      spawnEffect(angry ? { kind: 'burst', position: at, color: '#b5553a', count: 60, size: 0.05, spread: 1.6, duration: 2.2 }
+        : { kind: 'smoke', position: head, color: '#f4efe6', count: 8, size: 0.04, duration: 1.2 })
+      break
+    case 'leopard':
+      spawnEffect({ kind: 'burst', position: head, color: '#7d9a47', count: angry ? 40 : 10, size: 0.035, gravity: 0.9, spread: 1.0, speed: 0.4, duration: 2.4 })
+      break
+    case 'zebra':
+      spawnEffect({ kind: 'burst', position: at, color: angry ? '#2f2a25' : '#c9b181', count: angry ? 30 : 10, size: 0.03, spread: 1.2, duration: 1.4 })
+      break
+    case 'cheetah':
+      spawnEffect({ kind: 'burst', position: at, color: '#d9a861', count: angry ? 50 : 12, size: 0.035, spread: 1.4, duration: 1.8 })
+      break
+    case 'hippo':
+      spawnEffect(angry ? { kind: 'burst', position: at, color: '#bfe8ff', count: 80, size: 0.035, spread: 1.8, speed: 1.3, duration: 1.8 }
+        : { kind: 'sparkle', position: head, color: '#e4f7ff', count: 14, size: 0.035, duration: 1.6 })
+      spawnEffect({ kind: 'ripple', position: at, color: '#dff6ff', radius: angry ? 1.6 : 0.7, count: 3, duration: 2 })
+      if (angry) sfx.splash()
+      break
+    case 'buffalo':
+      spawnEffect({ kind: 'burst', position: at, color: '#3b2b1f', count: angry ? 55 : 18, size: 0.04, spread: 1.3, duration: 1.8 })
+      break
+    case 'wildebeest':
+      spawnEffect({ kind: 'burst', position: at, color: '#c8a974', count: angry ? 60 : 12, size: 0.04, spread: 1.6, duration: 2 })
+      break
+  }
+}
+
+function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; herd: Spot[]; perch?: Spot; src: GLTF | null }) {
+  const species = SPECIES_BY_ID[id]
+  const instances = useMemo(() => [spot, ...herd].map((s, i) => makeInstance(src, id, s, i * 0.37)), [src, id, spot, herd])
+  const group = useMemo(() => new THREE.Group(), [])
+  const fsm = useRef<{ phase: Phase; taps: number[]; t: number; dur: number; mood: Mood; until: number }>({ phase: 'idle', taps: [], t: 0, dur: 1, mood: 'calm', until: 0 })
+  const look = useRef<{ yaw: number; until: number } | null>(null)
+  const tmp = useMemo(() => ({ v: new THREE.Vector3(), w: new THREE.Vector3() }), [])
+  const alert = useGame(s => s.alert)
+
+  useEffect(() => {
+    instances.forEach(i => group.add(i.home))
+    return () => { instances.forEach(i => { group.remove(i.home); i.mixer?.stopAllAction() }) }
+  }, [group, instances])
+  useEffect(() => () => { if (src) instances.forEach(i => disposeObject(i.model)) }, [instances, src])
+
+  const start = (mood: Mood) => {
+    const f = fsm.current
+    f.phase = mood === 'angry' ? 'temperament' : 'curious'
+    f.mood = mood
+    f.t = 0
+    const move = MOVES[id][mood]
+    const lead = instances[0]
+    // A reaction on the spot lasts as long as its clip, so the clip is not cut off half-way.
+    const clip = move.clip && move.clip !== 'walk' ? lead.actions[move.clip]?.getClip() : undefined
+    f.dur = move.motion === 'none' && clip ? THREE.MathUtils.clamp(clip.duration, 1.5, 4.5) : move.duration
+    playOnce(lead, move.clip)
+    if (move.herd) instances.slice(1).forEach(i => playOnce(i, move.clip))
+    lead.home.updateWorldMatrix(true, false)
+    const at = lead.home.getWorldPosition(tmp.v).clone()
+    const head = at.clone().setY(at.y + HEIGHT[id] * spot.scale * 0.95)
+    fxFor(id, mood, at, head)
+  }
+
+  const tap = () => {
+    sfx.unlock()
+    const f = fsm.current
+    const now = performance.now() / 1000
+    const game = useGame.getState()
+    if (f.phase === 'cooldown' || f.phase === 'temperament') {
+      game.say(`${species.name}需要一点安静，稍等一会儿再来。`, 'info')
+      return
+    }
+    f.taps = [...f.taps.filter(t => now - t < 2.2), now]
+    const angry = f.taps.length >= 3
+    const mood: Mood = angry ? 'angry' : 'calm'
+    if (angry) f.taps = []
+    start(mood)
+    sfx.animal(id, angry)
+    game.react(id, mood)
+    game.say(angry ? `${species.angry}（${species.effect}）` : species.calm, angry ? 'angry' : 'calm')
+  }
+
+  useEffect(() => {
+    animalTaps.set(id, tap)
+    return () => { animalTaps.delete(id) }
   })
-  const s=small?.63:sizes[id]
-  const [x,y,z]=stop.animal
-  return <group position={[x+(small?.66:0),y,z+(small?-.44:0)]} scale={s}
-    onClick={e=>{if(e.delta>5)return;e.stopPropagation();onTouch()}}
-    onPointerOver={e=>{e.stopPropagation();document.body.style.cursor='pointer'}}
-    onPointerOut={()=>{document.body.style.cursor=''}}>
-    <group ref={hit}>
-      <group ref={visible}>
-        {asset?<primitive object={asset.scene}/>:<primitive object={figure.root}/>}
-      </group>
-      <mesh position={[0,heights[id]*.45,0]}>
-        <boxGeometry args={[id==='elephant'?1.65:1.2,heights[id],.62]}/><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false}/>
-      </mesh>
-    </group>
-    <mesh ref={ring} visible={false} rotation-x={-Math.PI/2} position-y={.035}>
-      <ringGeometry args={[.51,.535,44]}/><meshBasicMaterial color={level.current==='angry'?'#f0a847':'#eee4aa'} transparent depthWrite={false}/>
+
+  // Neighbouring zebras turn to look when the giraffe raises the alarm; fire makes them trot off.
+  useEffect(() => {
+    if (!alert || id !== 'zebra') return
+    if (alert.from === 'giraffe') {
+      look.current = { yaw: Math.PI * 0.35, until: performance.now() / 1000 + 3.2 }
+    } else if (alert.from === 'fire' && fsm.current.phase === 'idle') start('angry')
+  }, [alert]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, 0.05)
+    const f = fsm.current
+    const now = performance.now() / 1000
+    instances.forEach(i => i.mixer?.update(dt))
+    const move = MOVES[id][f.mood]
+    if (f.phase === 'curious' || f.phase === 'temperament') {
+      f.t += dt
+      const k = f.t / f.dur
+      const lead = instances[0]
+      applyMotion(lead, move, k, perch, now)
+      turnBack(lead, move, k)
+      if (move.herd) instances.slice(1).forEach((inst, j) => {
+        const kj = Math.max(0, k - 0.08 * (j + 1))
+        applyMotion(inst, { ...move, distance: (move.distance ?? 0) * 0.8 }, kj, undefined, now)
+        turnBack(inst, move, kj)
+      })
+      if (id === 'leopard' && move.motion === 'perch' && perch && Math.abs(k - 0.35) < dt / f.dur) {
+        spawnEffect({ kind: 'eyes', position: perch.position.clone().setY(perch.position.y + 0.1), duration: 2.6 })
+      }
+      if (k >= 1) {
+        instances.forEach(inst => { inst.pivot.position.set(0, 0, 0); inst.pivot.rotation.set(0, 0, 0); inst.model.visible = true; backToIdle(inst) })
+        if (f.phase === 'temperament') { f.phase = 'cooldown'; f.until = now + 3.5 } else f.phase = 'idle'
+      }
+    } else if (f.phase === 'cooldown' && now > f.until) f.phase = 'idle'
+    // Idle breathing when the model has no idle clip.
+    instances.forEach(inst => {
+      if (!inst.actions.idle && f.phase === 'idle') inst.model.scale.y = inst.model.scale.x * (1 + 0.012 * Math.sin(now * 2.2 + inst.phase * 6))
+    })
+    if (look.current) {
+      const l = look.current
+      const w = now < l.until ? 1 : 0
+      instances.forEach(inst => { inst.pivot.rotation.y += ((l.yaw * w) - inst.pivot.rotation.y) * (1 - Math.exp(-dt * 4)) })
+      if (now > l.until + 1.5) look.current = null
+    }
+  })
+
+  const s = spot.scale
+  const h = HEIGHT[id] * s
+  return <group>
+    <primitive object={group} />
+    {/* Generous invisible hit box so small animals are easy to tap. */}
+    <mesh position={[spot.position.x, spot.position.y + h * 0.5, spot.position.z]} rotation-y={spot.yaw}
+      userData={{ pick: { kind: 'animal', id }, pickAlways: true }} visible={false}
+      onPointerOver={e => { e.stopPropagation(); document.body.style.cursor = 'pointer' }}
+      onPointerOut={() => { document.body.style.cursor = '' }}>
+      <boxGeometry args={[Math.max(0.5, h * 1.1), h * 1.1, Math.max(0.6, h * 1.4)]} />
+      <meshBasicMaterial />
     </mesh>
+    {!src && <Html position={[spot.position.x, spot.position.y + Math.max(0.35, h * 0.75), spot.position.z]} center distanceFactor={9} zIndexRange={[20, 0]}>
+      <button className="animal-pin" onClick={tap} title={species.name}>
+        <img src={species.art} alt="" />
+        <span>{species.name}</span>
+      </button>
+    </Html>}
   </group>
+}
+
+function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefined, now: number) {
+  const p = inst.pivot
+  const d = move.distance ?? 0
+  const e = Math.sin(Math.PI * Math.min(1, k))
+  // Out and back: fast out to the turning point, then an eased walk back that settles at home.
+  const out = k < 0.5 ? e : 1 - ease((k - 0.5) * 2)
+  switch (move.motion) {
+    case 'charge': p.position.set(0, 0, d * out); break
+    case 'step': p.position.set(0, Math.abs(Math.sin(now * 14)) * 0.02 * e, d * out); break
+    case 'rear': p.rotation.x = -0.22 * e; p.position.y = 0.04 * e; break
+    case 'dive': p.position.y = -0.18 * Math.sin(Math.PI * Math.min(1, k * 1.2)); break
+    case 'circle': case 'sprint': {
+      const a = ease(k) * Math.PI * 2
+      p.position.set(Math.sin(a) * d, move.motion === 'circle' ? Math.abs(Math.sin(now * 16)) * 0.03 : 0, (1 - Math.cos(a)) * d * 0.8)
+      p.rotation.y = a
+      if (move.motion === 'sprint' && Math.random() < 0.25) {
+        const w = inst.home.localToWorld(p.position.clone())
+        spawnEffect({ kind: 'burst', position: w, color: '#e0b56b', count: 4, size: 0.025, spread: 0.4, speed: 0.6, duration: 0.8 })
+      }
+      break
+    }
+    case 'hop': case 'perch': {
+      if (!perch) { p.position.y = 0.12 * e; break }
+      const local = inst.home.worldToLocal(perch.position.clone())
+      const up = k < 0.2 ? ease(k / 0.2) : k > 0.8 ? ease((1 - k) / 0.2) : 1
+      p.position.set(local.x * up, local.y * up + Math.sin(Math.PI * Math.min(1, k / 0.2)) * 0.2 * (k < 0.2 ? 1 : 0), local.z * up)
+      if (move.motion === 'perch') inst.model.visible = !(k > 0.25 && k < 0.8)
+      break
+    }
+    default: break
+  }
+}
+
+/**
+ * Hyper3D colour maps are brighter than the old board's hand-tuned albedo, and this scene's light
+ * (sun 3 + sky + environment, AgX) washes them out to cream. Scale them down until the board is
+ * rebuilt from the same Hyper3D source and the light is re-tuned for everything at once.
+ * With ?debug, ?albedo=<k> overrides it for A/B checks.
+ */
+const ALBEDO = 0.45
+const albedoFor = () => {
+  const q = new URLSearchParams(location.search)
+  const k = q.has('debug') ? Number(q.get('albedo')) : NaN
+  return Number.isFinite(k) && k > 0 ? k : ALBEDO
+}
+
+export function Animals({ diorama, animals }: { diorama: Diorama; animals: string[] }) {
+  const [models, setModels] = useState<Partial<Record<SpeciesId, GLTF>>>({})
+  useEffect(() => {
+    let alive = true
+    const albedo = albedoFor()
+    for (const id of animals) {
+      gltfLoader.loadAsync(`/models/animals/${id}.glb`).then(g => {
+        // Clones share these materials, so this runs once per species.
+        g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m?.color) m.color.multiplyScalar(albedo) })
+        if (alive) setModels(m => ({ ...m, [id]: g }))
+      }).catch(() => {})
+    }
+    return () => { alive = false }
+  }, [animals])
+  return <>
+    {SPECIES.map(sp => {
+      const spot = diorama.pois.get(sp.id)
+      if (!spot) return null
+      return <Animal key={sp.id + (models[sp.id] ? '-m' : '')} id={sp.id} spot={spot} herd={diorama.herds.get(sp.id) ?? []}
+        perch={diorama.perches.get(sp.id)} src={models[sp.id] ?? null} />
+    })}
+  </>
 }

@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivory: #f5efe6;
+  --color-paper: #faf6ef;
+  --color-olive: #667340;
+  --color-olive-deep: #4b562d;
+  --color-clay: #c88a4b;
+  --color-clay-deep: #8e5322;
+  --color-ink: #2b241d;
+  --color-ink-soft: #6b5e4f;
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Hiragino Sans GB", system-ui, sans-serif;
+  --font-latin: "Georgia", "Times New Roman", serif;
+}
+
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--color-ivory);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* Frosted travel-pass cards. */
+.card {
+  background: color-mix(in srgb, var(--color-paper) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  border: 1px solid color-mix(in srgb, var(--color-clay) 28%, transparent);
+  box-shadow: 0 10px 30px -14px rgb(60 40 20 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.6);
+  border-radius: 18px;
+}
+.perforated { border-top: 2px dashed color-mix(in srgb, var(--color-clay) 45%, transparent); }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; line-height: 1;
+  transition: background-color .18s, color .18s, transform .18s, box-shadow .18s;
+}
+.chip:focus-visible, .btn:focus-visible { outline: 2px solid var(--color-clay); outline-offset: 2px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 999px; padding: 10px 18px; font-weight: 700; font-size: 14px;
+  background: var(--color-olive-deep); color: var(--color-paper);
+  box-shadow: 0 6px 16px -8px rgb(75 86 45 / 0.9);
+  transition: transform .15s, background-color .15s;
+}
+.btn:hover { background: var(--color-olive); transform: translateY(-1px); }
+.btn:active { transform: translateY(0) scale(.98); }
+.btn-clay { background: var(--color-clay-deep); box-shadow: 0 6px 16px -8px rgb(142 83 34 / 0.9); }
+.btn-clay:hover { background: var(--color-clay); }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 14px;
+  color: var(--color-ink); transition: background-color .15s, transform .15s;
+}
+.icon-btn:hover { background: rgb(200 138 75 / 0.16); }
+.icon-btn[aria-pressed="true"] { background: var(--color-olive-deep); color: var(--color-paper); }
+
+/* Passport stamps. */
+.stamp {
+  position: relative; display: grid; place-items: center; aspect-ratio: 1; border-radius: 999px;
+  border: 3px double var(--color-clay-deep); color: var(--color-clay-deep);
+  transform: rotate(var(--tilt, -8deg));
+  background: radial-gradient(circle at 50% 40%, rgb(255 255 255 / 0.65), rgb(245 239 230 / 0.2));
+}
+.stamp img { width: 72%; height: 72%; object-fit: cover; border-radius: 999px; filter: sepia(0.35) saturate(1.1); }
+.stamp.locked { border-style: dashed; color: #b6a58f; border-color: #cdbfa9; filter: grayscale(1); opacity: .55; }
+.stamp.locked img { opacity: .35; }
+@keyframes stamp-in { 0% { transform: scale(1.8) rotate(-20deg); opacity: 0 } 60% { transform: scale(.92) rotate(-6deg); opacity: 1 } 100% { transform: scale(1) rotate(var(--tilt, -8deg)) } }
+.stamp.fresh { animation: stamp-in .5s cubic-bezier(.2,.9,.3,1.2) both; }
+
+/* Animal pins shown until a Blender animal model is exported. */
+.animal-pin {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer;
+  background: none; border: 0; padding: 0; font: inherit;
+}
+.animal-pin img {
+  width: 54px; height: 54px; border-radius: 999px; object-fit: cover;
+  border: 3px solid var(--color-paper); box-shadow: 0 6px 14px -6px rgb(40 25 10 / .7);
+  transition: transform .2s;
+}
+.animal-pin:hover img { transform: translateY(-3px) scale(1.06); }
+.animal-pin span {
+  font-size: 12px; font-weight: 700; color: var(--color-ink); white-space: nowrap;
+  background: color-mix(in srgb, var(--color-paper) 92%, transparent); padding: 2px 8px; border-radius: 999px;
+}
+
+.meter { background: linear-gradient(90deg, #b2412e, #c88a4b 45%, #8c8f46 70%, #667340); }
+.scroll-thin { scrollbar-width: thin; scrollbar-color: rgb(142 83 34 / .35) transparent; }
+
+@keyframes toast-in { from { transform: translate(-50%, 14px); opacity: 0 } to { transform: translate(-50%, 0); opacity: 1 } }
+.toast { animation: toast-in .25s ease-out both; }
+@keyframes rise { from { transform: translateY(10px); opacity: 0 } to { transform: none; opacity: 1 } }
+.rise { animation: rise .28s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp.fresh, .toast, .rise { animation: none; }
+}

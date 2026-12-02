@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: plate_07_meadow_rift_pool
+reference: models/refs/v2/4.7_plate_meadow_rift_pool.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: f9a5b1c0-d411-47ce-86f9-b0fb67fc8a69
+page: https://hyper3d.ai/workspace/rodin/f9a5b1c0-d411-47ce-86f9-b0fb67fc8a69
+prompt: Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: a golden flower meadow with stepped rift-valley pools; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 65.1}

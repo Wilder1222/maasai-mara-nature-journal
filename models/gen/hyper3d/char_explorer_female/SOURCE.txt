@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: char_explorer_female
+reference: models/refs/v2/7.2_char_explorer_female.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb  account: new (MCP)
+generation_id: 79aabf34-d85c-41f0-be24-3d49ffe29200
+page: https://hyper3d.ai/workspace/rodin/79aabf34-d85c-41f0-be24-3d49ffe29200
+prompt: Young adult female wildlife photographer and safari explorer with a long braid, khaki bush hat, beige safari shirt and trousers, red neckerchief, brown leather shoulder bag, holding a camera in both hands, brown hiking boots, standing upright; stylized-realistic collectible miniature figure, natural human proportions, matte fabric, full body, no base, no ground plane.
+files: base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 56.1}

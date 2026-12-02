@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_leopard_01
+reference: models/refs/v2/5.5_animal_leopard.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: 2bb3e854-28b8-4b55-8664-06433afc996e
+page: https://hyper3d.ai/workspace/rodin/2bb3e854-28b8-4b55-8664-06433afc996e
+prompt: African leopard (Panthera pardus) with dense rosette spots and a long spotted tail; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four paws on the ground, full body, matte natural fur, no base, no ground plane.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 54.5}

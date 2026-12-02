@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: plate_02_acacia_waterhole
+reference: models/refs/v2/4.2_plate_acacia_waterhole.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: 86fa9311-e03b-413e-a2ba-668e6c1ae7e5
+page: https://hyper3d.ai/workspace/rodin/86fa9311-e03b-413e-a2ba-668e6c1ae7e5
+prompt: Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: acacia woodland around a blue-green waterhole with rocks, grass tufts and a sandy path; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 72.7}

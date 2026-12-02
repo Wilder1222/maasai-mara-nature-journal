@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: prop_balloon_01
+reference: models/refs/v2/6.2_prop_balloon.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb  account: new (MCP)
+generation_id: cce29c6f-aa1d-47cc-b245-7170c3f68c69
+page: https://hyper3d.ai/workspace/rodin/cce29c6f-aa1d-47cc-b245-7170c3f68c69
+prompt: Hot air balloon with vertical gores striped in cream, olive green and terracotta orange, a woven wicker basket hanging below on thin ropes; stylized-realistic collectible miniature, matte fabric and wicker, full balloon and basket, no base, no ground plane.
+files: base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 75.3}

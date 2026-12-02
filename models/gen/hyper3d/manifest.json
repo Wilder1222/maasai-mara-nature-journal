@@ -1,0 +1,789 @@
+{
+ "note": "Hyper3D Rodin generations for the v2.0 plan. tier Gen-2.5-Max, mesh Raw, glb. One folder per asset next to this file.",
+ "assets": [
+  {
+   "asset": "plate_04_red_thorn",
+   "folder": "plate_rhino",
+   "ref": "4.4_plate_red_thorn.jpg",
+   "tier": "Gen-2.5-High",
+   "generation_id": "ba54c14a-f6dc-4e3f-be3b-1a93a8fb5c6e",
+   "status": "downloaded"
+  },
+  {
+   "asset": "animal_giraffe_01",
+   "ref": "5.2_animal_giraffe.jpg",
+   "upload_id": "VVTj6w-QWhc8rHAwsKDAFA",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "f26cb887-3a09-417c-bb75-73875c720ef9",
+   "status": "downloaded",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 52.2
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ],
+   "prompt": "Masai giraffe (Giraffa tippelskirchi) with jagged dark-brown leaf-shaped patches and ossicones; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four hooves on the ground, full body, matte natural fur, no base, no ground plane."
+  },
+  {
+   "asset": "animal_lion_01",
+   "ref": "5.3_animal_lion.jpg",
+   "upload_id": "Tp5q2IY1HSN-NSwxG9g9XQ",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "ef9c373f-e9d3-4e33-9d42-01f5373381eb",
+   "status": "downloaded",
+   "prompt": "Adult male African lion (Panthera leo) with a full dark-golden mane and tufted tail; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four paws on the ground, full body, matte natural fur, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 54.1
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "animal_rhino_01",
+   "ref": "5.4_animal_rhino.jpg",
+   "upload_id": "0q6GAluarl-WwOQ9QuHsOw",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "1969cd23-ff73-4a95-b8d0-a54243e21b77",
+   "status": "downloaded",
+   "prompt": "Black rhinoceros (Diceros bicornis) with two horns, a hooked prehensile upper lip and thick grey wrinkled skin; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four feet on the ground, full body, matte natural skin, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 50.4
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "animal_leopard_01",
+   "ref": "5.5_animal_leopard.jpg",
+   "upload_id": "9ppajMlWLrr6yysWLM2u7g",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "2bb3e854-28b8-4b55-8664-06433afc996e",
+   "status": "downloaded",
+   "prompt": "African leopard (Panthera pardus) with dense rosette spots and a long spotted tail; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four paws on the ground, full body, matte natural fur, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 54.5
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "animal_cheetah_01",
+   "ref": "5.6_animal_cheetah.jpg",
+   "upload_id": "8cuyAIGCA5ftmRjn7GH-aQ",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "9572cdeb-d4da-47f0-bb53-6799204ac76f",
+   "status": "downloaded",
+   "prompt": "East African cheetah (Acinonyx jubatus) with a slender body, solid black spots and black tear marks from the eyes to the mouth; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four paws on the ground, full body, matte natural fur, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 59.5
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "animal_hippo_01",
+   "ref": "5.7_animal_hippo.jpg",
+   "upload_id": "B4BkhzBmcwu8kjZGHKuGLg",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "337bd8ba-44eb-43a0-87a7-2c05a02cd1dc",
+   "status": "downloaded",
+   "prompt": "Common hippopotamus (Hippopotamus amphibius) with a barrel-shaped body, short legs and grey skin with pink tones; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four feet on the ground, full body, matte natural skin, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 53.9
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "animal_buffalo_01",
+   "ref": "5.8_animal_buffalo.jpg",
+   "upload_id": "9xFHdo6EnS7Vc66wqdjW4A",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "500526c0-c050-4e9b-bc1e-a627d06dc63d",
+   "status": "downloaded",
+   "prompt": "African Cape buffalo (Syncerus caffer) bull with a heavy fused horn boss and a dark coat; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four hooves on the ground, full body, matte natural hide, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 54.5
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "animal_zebra_01",
+   "ref": "5.9_animal_zebra.jpg",
+   "upload_id": "JNXLKVicVE6O4ldaM0Hwuw",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "00eb599f-3601-4c47-9631-79fb658b901a",
+   "status": "downloaded",
+   "prompt": "Plains zebra (Equus quagga) with bold black-and-white stripes and an upright striped mane; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four hooves on the ground, full body, matte natural coat, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 58.0
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "animal_wildebeest_01",
+   "ref": "5.10_animal_wildebeest.jpg",
+   "upload_id": "crJExve7wNkY1Z9V3OQEYA",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "2b192ddf-2a99-4aae-bfd3-08133998001d",
+   "status": "downloaded",
+   "prompt": "Blue wildebeest (Connochaetes taurinus) with curved horns, a dark beard and mane, and a silver-grey body with dark vertical bands; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four hooves on the ground, full body, matte natural coat, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 58.6
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "plate_01_kilimanjaro",
+   "ref": "4.1_plate_kilimanjaro.jpg",
+   "upload_id": "bOba44JYjtX79QPABeqHKw",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "db082f6f-1f3c-46fe-9fac-c0f49a78a855",
+   "status": "downloaded",
+   "prompt": "Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: a snow-capped volcanic peak (Mount Kilimanjaro) with rocky slopes and sparse alpine scrub; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 66.4
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "plate_02_acacia_waterhole",
+   "ref": "4.2_plate_acacia_waterhole.jpg",
+   "upload_id": "3hLlHdTSc2plUpaJNQC7vw",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "86fa9311-e03b-413e-a2ba-668e6c1ae7e5",
+   "status": "downloaded",
+   "prompt": "Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: acacia woodland around a blue-green waterhole with rocks, grass tufts and a sandy path; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 72.7
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "plate_03_kopje",
+   "ref": "4.3_plate_kopje.jpg",
+   "upload_id": "Tuw1Pm8vp6dG2Mu3fe0iGQ",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "b77bdc2b-abad-4713-8ac4-291d9dc39f78",
+   "status": "downloaded",
+   "prompt": "Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: a granite kopje outcrop of large rounded boulders rising from golden grassland; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 72.2
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "plate_05_mud",
+   "ref": "4.5_plate_mud.jpg",
+   "upload_id": "SyWMJfANyyWQ519D63WEpw",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "8c78da3b-dd19-4e6b-8a93-106d92ab55c7",
+   "status": "downloaded",
+   "prompt": "Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: a wet mud wallow with dark muddy pools, reeds and trampled earth; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 64.8
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "plate_06_tall_acacia",
+   "ref": "4.6_plate_tall_acacia.jpg",
+   "upload_id": "pYnwdO-kRNHEqf9trN_1wg",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "a8900628-108a-4b7b-8bff-78b8e2f2c355",
+   "status": "downloaded",
+   "prompt": "Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: tall flat-topped acacia trees over golden savanna grass; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 76.0
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "plate_07_meadow_rift_pool",
+   "ref": "4.7_plate_meadow_rift_pool.jpg",
+   "upload_id": "Gsw45Cce5HNvxRckOO6dbg",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "f9a5b1c0-d411-47ce-86f9-b0fb67fc8a69",
+   "status": "downloaded",
+   "prompt": "Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: a golden flower meadow with stepped rift-valley pools; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 65.1
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "plate_08_termite",
+   "ref": "4.8_plate_termite.jpg",
+   "upload_id": "kvnQ79WVxv2UtxTLBzIRYQ",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "375cc2fd-f2da-48e5-9ed9-216a02113bb1",
+   "status": "downloaded",
+   "prompt": "Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: red clay ground with a cluster of tall termite mounds and dry grass; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 67.4
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "plate_09_pale_grass",
+   "ref": "4.9_plate_pale_grass.jpg",
+   "upload_id": "5lZKbhQC5bSC3347ng469g",
+   "tier": "Gen-2.5-Max",
+   "generation_id": "b2ee97b8-b0d9-46f0-844e-0dded5159208",
+   "status": "downloaded",
+   "prompt": "Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: an open pale-golden grassland plain with gentle rolling undulations; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 65.8
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "prop_acacia_01",
+   "status": "downloaded",
+   "ref": "6.3_prop_acacia.jpg",
+   "upload_id": "6NsjOmGvjzqbP7LehaEZWQ",
+   "tier": "Gen-2.5-High",
+   "generation_id": "bffa7282-2663-4b7b-8c3a-1d99e4383e50",
+   "prompt": "Flat-topped umbrella acacia tree (Vachellia tortilis) with a wide layered canopy of small leaf clusters, a twisted grey-brown trunk with spreading branches and exposed roots; stylized-realistic collectible miniature tree, full tree, matte natural materials, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "2048x2048",
+     "2048x2048"
+    ],
+    "mb": 36.1
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ],
+   "note": "rejected: sparse narrow canopy; use prop_acacia_02"
+  },
+  {
+   "asset": "prop_acacia_02",
+   "status": "downloaded",
+   "ref": "6.3_prop_acacia.jpg (edited: models/gen/hyper3d/prop_acacia_02/ref_solid_canopy.jpg, crown gaps filled)",
+   "upload_id": "dtg7gMliTYMAKh5g9TnY2w",
+   "tier": "Gen-2.5-High",
+   "generation_id": "0a95fee4-a97a-4769-bfdb-43b40a38403e",
+   "prompt": "Flat-topped umbrella acacia tree (Vachellia tortilis) as a stylized collectible miniature: one wide, flat, dense and solid canopy shaped like a soft cloud of foliage, with no gaps or holes, resting on a twisted grey-brown trunk with a few thick branches and exposed roots; matte natural materials, full tree, no base, no ground plane.",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "2048x2048",
+     "2048x2048"
+    ],
+    "mb": 37.9
+   },
+   "files": [
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ],
+   "note": "use this one: solid flat canopy"
+  },
+  {
+   "asset": "animal_elephant_01",
+   "status": "downloaded",
+   "ref": "5.1_animal_elephant.jpg",
+   "tier": "Gen-2.5-Max",
+   "mesh": "Raw",
+   "generation_id": "6aeab1e2-037d-4380-b0b1-0ee39225268f",
+   "prompt": "Adult African savanna elephant (Loxodonta africana) bull with large fan-shaped ears, long curved ivory tusks, a raised curling trunk and deeply wrinkled grey skin; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four feet on the ground, full body, matte natural skin, no base, no ground plane.",
+   "note": "regenerated at Max on user request 2026-12-02; old untextured web version b6c59363-0893-418c-8e09-143e29f4c003 kept as base.glb",
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 61.0
+   },
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "account": "re-signed-in (MCP)",
+   "upload_id": "UDv7YfooVlTHGJNQS8iLwQ"
+  },
+  {
+   "asset": "plate_10_camp_river",
+   "status": "downloaded",
+   "ref": "4.10_plate_camp_river.jpg",
+   "tier": "user web (tier unknown)",
+   "mesh": "unknown (web)",
+   "generation_id": "11900ebc-0454-4208-a7a3-e9ad06df6dc4",
+   "prompt": "",
+   "note": "made by the user in the Hyper3D web workspace; textures confirmed on the web, re-downloaded 2026-12-02; use base_basic_pbr.glb",
+   "stats": {
+    "tris": 1000000,
+    "images": [
+     "2048x2048",
+     "2048x2048",
+     "2048x2048"
+    ],
+    "mb": 43.3
+   },
+   "files": [
+    "base.glb",
+    "base_basic_shaded.glb",
+    "base_basic_pbr.glb"
+   ]
+  },
+  {
+   "asset": "prop_jeep_01",
+   "status": "downloaded",
+   "ref": "6.1_prop_jeep.jpg",
+   "upload_id": "T6KOyal7bZKoWS9GGaJWCg",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "9819653e-1405-41e7-9f2d-372f06d6318b",
+   "prompt": "Olive-green safari off-road jeep in classic Land Rover Defender style, cream canvas roof with a pop-up roof hatch, front bull bar, side mirrors, spare wheel and chunky off-road tyres; stylized-realistic collectible miniature vehicle, accurate proportions, matte paint, all four wheels on the ground, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 51.2
+   }
+  },
+  {
+   "asset": "prop_balloon_01",
+   "status": "downloaded",
+   "ref": "6.2_prop_balloon.jpg",
+   "upload_id": "GA-VJ3mHI8tXGOTsmVZSIg",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "cce29c6f-aa1d-47cc-b245-7170c3f68c69",
+   "prompt": "Hot air balloon with vertical gores striped in cream, olive green and terracotta orange, a woven wicker basket hanging below on thin ropes; stylized-realistic collectible miniature, matte fabric and wicker, full balloon and basket, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 75.3
+   }
+  },
+  {
+   "asset": "prop_tent_camp_01",
+   "status": "downloaded",
+   "ref": "6.4_prop_tent_camp.jpg",
+   "upload_id": "CAN1J4HJlqqzEG_srffQLg",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "fdd585fd-2434-46b6-a6af-5a4f4c82aef1",
+   "prompt": "Safari canvas tent with a cream ridge roof, rolled-up door flap and guy ropes, standing on a raised wooden deck platform with railings and front steps; stylized-realistic collectible miniature, matte canvas and weathered wood, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 49.5
+   }
+  },
+  {
+   "asset": "prop_campfire_01",
+   "status": "downloaded",
+   "ref": "6.5_prop_campfire.jpg",
+   "upload_id": "XZDFuwHK8iVpffiQDj0vaw",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "838ed452-8266-4e7b-bb1f-2a20c312c4cc",
+   "prompt": "Campfire with crossed burning logs inside a ring of round grey stones, surrounded by four short log seats; stylized-realistic collectible miniature, matte wood and stone, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 51.8
+   }
+  },
+  {
+   "asset": "prop_stump_sapling_01",
+   "status": "downloaded",
+   "ref": "6.6_prop_stump_sapling.jpg",
+   "upload_id": "Ni5aU5mp9o9J0xJxyTTvXg",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "034f4ee3-d63f-4eba-bcbd-5348bbae29d3",
+   "prompt": "Cut tree stump with a flat sawn top showing growth rings, rough cracked bark and spreading roots, with a small young green sapling sprouting beside it; stylized-realistic collectible miniature, matte natural materials, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 72.0
+   }
+  },
+  {
+   "asset": "prop_kopje_rocks_01",
+   "status": "downloaded",
+   "ref": "6.7_prop_kopje_rocks.jpg",
+   "upload_id": "4AGLFDF2qIYOzF5Evw6fnw",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "5b4f4894-2540-4026-9035-7d585649cf1d",
+   "prompt": "Granite kopje rock pile: a cluster of large rounded weathered grey boulders stacked together with patches of yellow lichen and dry grass in the gaps; stylized-realistic collectible miniature, matte stone, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 69.7
+   }
+  },
+  {
+   "asset": "prop_termite_mound_01",
+   "status": "downloaded",
+   "ref": "6.8_prop_termite_mound.jpg",
+   "upload_id": "9qSKebaokWnkp6NoKQT5bw",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "a96198dc-117b-42aa-a6c7-7d273cd04f6d",
+   "prompt": "Tall red clay termite mound with several pointed spires and a porous, eroded surface; stylized-realistic collectible miniature, matte clay, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 60.5
+   }
+  },
+  {
+   "asset": "prop_snare_01",
+   "status": "downloaded",
+   "ref": "6.9_prop_snare.jpg",
+   "upload_id": "SwRs5l2LXvox3pkhAThgcQ",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "f7a590c8-9b06-4412-b19b-43a7cd01a082",
+   "prompt": "Hidden poacher's wire snare: a weathered split wooden stake with a thick coiled dark steel wire loop, half hidden in a tuft of dry grass and twigs; stylized-realistic collectible miniature, matte materials, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 59.4
+   }
+  },
+  {
+   "asset": "prop_sign_scope_01",
+   "status": "downloaded",
+   "ref": "6.10_prop_sign_scope.jpg",
+   "upload_id": "lwFLDyKKHpmFVoqhuSZHNA",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "89a91056-876d-420e-ac26-51db256471fa",
+   "prompt": "Wooden ranger trail signpost with two arrow-shaped boards, next to a small wooden observation stand holding a pair of brass binocular viewers; stylized-realistic collectible miniature, matte weathered wood and brass, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 61.1
+   }
+  },
+  {
+   "asset": "char_explorer_male",
+   "status": "downloaded",
+   "ref": "7.1_char_explorer_male.jpg",
+   "upload_id": "AuijoQX20cy36UewGr0j3w",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "9b7ee8ec-f063-4a04-a3da-29a8e3087797",
+   "prompt": "Young adult male safari explorer and ranger guide in a khaki bush hat, rolled-sleeve khaki shirt, olive utility vest with pockets, khaki shorts, binoculars around the neck, a small backpack and brown hiking boots, standing upright with arms relaxed at the sides; stylized-realistic collectible miniature figure, natural human proportions, matte fabric, full body, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 57.2
+   }
+  },
+  {
+   "asset": "char_explorer_female",
+   "status": "downloaded",
+   "ref": "7.2_char_explorer_female.jpg",
+   "upload_id": "FbnDA8c3FvT7IjboNNDybQ",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "79aabf34-d85c-41f0-be24-3d49ffe29200",
+   "prompt": "Young adult female wildlife photographer and safari explorer with a long braid, khaki bush hat, beige safari shirt and trousers, red neckerchief, brown leather shoulder bag, holding a camera in both hands, brown hiking boots, standing upright; stylized-realistic collectible miniature figure, natural human proportions, matte fabric, full body, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 56.1
+   }
+  },
+  {
+   "asset": "animal_crocodile_01",
+   "status": "downloaded",
+   "ref": "7.3_animal_crocodile.jpg",
+   "upload_id": "dQc4miAfh34-KIfwDFcuIg",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "d4c54847-e5e9-4d96-982d-147b6e3a6eeb",
+   "prompt": "Nile crocodile (Crocodylus niloticus) lying low with its mouth closed, a long tail, ridged armoured back scutes and olive-green skin; stylized-realistic collectible miniature, anatomically accurate adult proportions, all four legs on the ground, matte skin, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 55.4
+   }
+  },
+  {
+   "asset": "animal_gazelle_01",
+   "status": "downloaded",
+   "ref": "7.4_animal_gazelle.jpg",
+   "upload_id": "ZuGwp4xDwZ3Nt5kSvEXbCw",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "094dce1a-356a-4b28-ba7b-ea497718b4b8",
+   "prompt": "Thomson's gazelle (Eudorcas thomsonii) with ringed curved horns, a tan back, white belly and a bold black side stripe; stylized-realistic collectible miniature, anatomically accurate adult proportions, standing with all four hooves on the ground, matte coat, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 57.1
+   }
+  },
+  {
+   "asset": "animal_vulture_01",
+   "status": "downloaded",
+   "ref": "7.5_animal_vulture.jpg",
+   "upload_id": "NtSlmXz7eHUTBBgZh48zRg",
+   "tier": "Gen-2.5-Max",
+   "account": "new (MCP)",
+   "generation_id": "8b729884-044f-4689-884b-48a2d4365574",
+   "prompt": "African white-backed vulture (Gyps africanus) standing with folded brown wings, a pale bare neck, white neck ruff and a hooked grey beak; stylized-realistic collectible miniature, anatomically accurate proportions, standing on both feet, matte feathers, no base, no ground plane.",
+   "files": [
+    "base_basic_pbr.glb"
+   ],
+   "stats": {
+    "tris": 500000,
+    "images": [
+     "2048x2048",
+     "6144x6144",
+     "2048x2048"
+    ],
+    "mb": 50.6
+   }
+  }
+ ]
+}

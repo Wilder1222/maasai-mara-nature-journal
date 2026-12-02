@@ -1,0 +1,57 @@
+import { Suspense } from 'react'
+import { Canvas } from '@react-three/fiber'
+import * as THREE from 'three/webgpu'
+import { Experience } from './scene/Experience'
+import { TopBar, ViewDock, Toast, Veil } from './ui/Hud'
+import { GuideRail } from './ui/Guide'
+import { InfoCard } from './ui/InfoCard'
+import { Passport, Quiz } from './ui/Modals'
+import { useGame } from './store/game'
+import { sfx } from './audio/sound'
+
+/**
+ * three.js WebGPURenderer: WebGPU where the browser has it, otherwise its WebGL2 backend
+ * (?renderer=webgl forces that). Anti-aliasing is done in PostFX (SMAA), so MSAA stays off.
+ * ?perf turns on GPU timestamp queries (read with window.__mara.perf() together with ?debug).
+ */
+async function createRenderer(defaults: { canvas: unknown }) {
+  const q = new URLSearchParams(location.search)
+  const renderer = new THREE.WebGPURenderer({
+    canvas: defaults.canvas as HTMLCanvasElement,
+    antialias: false,
+    powerPreference: 'high-performance',
+    forceWebGL: q.get('renderer') === 'webgl',
+    trackTimestamp: q.has('perf'),
+  })
+  await renderer.init()
+  return renderer
+}
+
+export default function App() {
+  const modal = useGame(s => s.modal)
+  return <main className="relative w-full h-full" onPointerDown={() => sfx.unlock()}>
+    <Canvas
+      shadows
+      dpr={[1, 1.75]}
+      camera={{ fov: 32, near: 0.1, far: 400, position: [-15.5, 15.5, 22.5] }}
+      gl={createRenderer}
+      onCreated={({ gl }) => {
+        gl.toneMapping = THREE.AgXToneMapping
+        gl.toneMappingExposure = 1.05
+        gl.shadowMap.type = THREE.PCFSoftShadowMap
+      }}
+    >
+      <Suspense fallback={null}><Experience /></Suspense>
+    </Canvas>
+    <div className="absolute inset-0 pointer-events-none z-30">
+      <TopBar />
+      <GuideRail />
+      <InfoCard />
+      <ViewDock />
+      <Toast />
+      {modal === 'passport' && <Passport />}
+      {modal === 'quiz' && <Quiz />}
+      <Veil />
+    </div>
+  </main>
+}

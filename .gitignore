@@ -4,3 +4,9 @@ dist/
 !.env.example
 .meshy/
 *.blend1
+
+# Big binary sources stay on disk, out of git (Hyper3D originals, Blender work files, texture sources).
+*.blend
+models/gen/**/*.glb
+models/work/
+models/textures/

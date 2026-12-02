@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: prop_acacia_01
+reference: models/refs/v2/6.3_prop_acacia.jpg
+tier: Gen-2.5-High  mesh: Raw  format: glb
+generation_id: bffa7282-2663-4b7b-8c3a-1d99e4383e50
+page: https://hyper3d.ai/workspace/rodin/bffa7282-2663-4b7b-8c3a-1d99e4383e50
+prompt: Flat-topped umbrella acacia tree (Vachellia tortilis) with a wide layered canopy of small leaf clusters, a twisted grey-brown trunk with spreading branches and exposed roots; stylized-realistic collectible miniature tree, full tree, matte natural materials, no base, no ground plane.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "2048x2048", "2048x2048"], "mb": 36.1}

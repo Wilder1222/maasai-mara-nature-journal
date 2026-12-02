@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: plate_06_tall_acacia
+reference: models/refs/v2/4.6_plate_tall_acacia.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: a8900628-108a-4b7b-8bff-78b8e2f2c355
+page: https://hyper3d.ai/workspace/rodin/a8900628-108a-4b7b-8bff-78b8e2f2c355
+prompt: Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: tall flat-topped acacia trees over golden savanna grass; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 76.0}

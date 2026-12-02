@@ -1,82 +1,172 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import * as T from 'three'
-import type { Period, SceneProps, Station } from './assets'
+import * as THREE from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { PMREMGenerator, type WebGPURenderer } from 'three/webgpu'
+import type { Period } from '../store/game'
+import { WIND } from './gpu/materials'
 
-const light = {
-  morning:{sun:'#ffddb1',sky:'#ffedd5',earth:'#a28963',power:2.65,pos:[-9,15,8],fog:'#e6d9bb'},
-  noon:{sun:'#fff0cf',sky:'#f9f4e4',earth:'#b1a286',power:2.55,pos:[-5,23,4],fog:'#f1ecd9'},
-  dusk:{sun:'#ffab6c',sky:'#e4caab',earth:'#8c6c64',power:2.62,pos:[-14,8,-3],fog:'#c39380'},
-  night:{sun:'#b8cdff',sky:'#98b2dc',earth:'#6d6c8c',power:1.03,pos:[-8,17,-9],fog:'#353b4e'},
+interface Look {
+  top: string; bottom: string; fog: string
+  sun: string; sunPower: number; sunDir: [number, number, number]
+  sky: string; ground: string; hemi: number; env: number
+  fill: string; fillPower: number
+  /** Wind strength for grass, reeds and canopies (1 = midday breeze). */
+  wind: number
 }
-export function Atmosphere({time,weather,camp}:{time:Period,weather:SceneProps['weather'],camp:Station}) {
-  const scene=useThree(s=>s.scene)
-  const info=light[time], night=time==='night', wet=weather==='rain'
-  const sun=useRef<T.DirectionalLight>(null)
-  const firefly=useRef<T.InstancedMesh>(null), stars=useRef<T.InstancedMesh>(null)
-  const fire=useRef<T.Group>(null), fireLight=useRef<T.PointLight>(null)
-  const drops=useRef<T.LineSegments>(null)
-  const mat=useMemo(()=>new T.Object3D(),[])
-  const rain=useMemo(()=>{
-    const data=new Float32Array(220*6)
-    const geo=new T.BufferGeometry()
-    geo.setAttribute('position',new T.BufferAttribute(data,3).setUsage(T.DynamicDrawUsage))
-    return geo
-  },[])
-  useEffect(()=>{
-    const old=scene.fog
-    const fog=new T.Fog(info.fog,weather==='mist'?22:weather==='rain'?31:47,weather==='mist'?59:weather==='rain'?74:120)
-    scene.fog=fog
-    if(sun.current){sun.current.shadow.normalBias=.035;sun.current.shadow.bias=-.0003}
-    return ()=>{scene.fog=old}
-  },[scene,info,weather])
-  useEffect(()=>{
-    if(!stars.current) return
-    for(let i=0;i<100;i++) {
-      const longitude=i*2.39996, u=.08+.89*(i+.5)/100, r=70
-      mat.position.set(r*Math.sqrt(1-u*u)*Math.cos(longitude),r*u,r*Math.sqrt(1-u*u)*Math.sin(longitude))
-      mat.scale.setScalar(.025+.059*((i*17%29)/29));mat.updateMatrix();stars.current.setMatrixAt(i,mat.matrix)
+
+export const LOOKS: Record<Period, Look> = {
+  morning: { top: '#f3dcc0', bottom: '#f7efe4', fog: '#efe3d2', sun: '#ffd9ad', sunPower: 3.0, sunDir: [14, 11, 9], sky: '#fff1dc', ground: '#a08a68', hemi: 0.9, env: 0.55, fill: '#bcd2ff', fillPower: 0.35, wind: 0.75 },
+  noon: { top: '#e9efe9', bottom: '#f6f1e6', fog: '#f1ede2', sun: '#fff4dc', sunPower: 3.4, sunDir: [4, 22, 6], sky: '#f7f6ee', ground: '#b3a07c', hemi: 1.0, env: 0.7, fill: '#cfe0ff', fillPower: 0.3, wind: 1.0 },
+  dusk: { top: '#d99a7c', bottom: '#f1cfae', fog: '#e7bf9f', sun: '#ff9a57', sunPower: 3.1, sunDir: [-15, 6.5, -4], sky: '#ffc59a', ground: '#7b5a52', hemi: 0.75, env: 0.45, fill: '#8f8fd8', fillPower: 0.45, wind: 1.25 },
+  night: { top: '#101828', bottom: '#2a3550', fog: '#1f2a40', sun: '#b9ccff', sunPower: 0.75, sunDir: [-8, 16, -10], sky: '#5c6f9c', ground: '#2c2c3a', hemi: 0.55, env: 0.18, fill: '#6f80c8', fillPower: 0.25, wind: 0.45 },
+}
+
+function Backdrop({ look }: { look: Look }) {
+  const geo = useMemo(() => new THREE.SphereGeometry(120, 32, 16), [])
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }), [])
+  useEffect(() => {
+    const pos = geo.getAttribute('position')
+    const colors = new Float32Array(pos.count * 3)
+    const top = new THREE.Color(look.top), bottom = new THREE.Color(look.bottom), c = new THREE.Color()
+    for (let i = 0; i < pos.count; i++) {
+      const h = THREE.MathUtils.clamp(pos.getY(i) / 120, -1, 1)
+      c.copy(bottom).lerp(top, THREE.MathUtils.smoothstep(h, -0.05, 0.75))
+      c.toArray(colors, i * 3)
     }
-    stars.current.instanceMatrix.needsUpdate=true
-  },[mat,night])
-  useEffect(()=>()=>rain.dispose(),[rain])
-  useFrame(({clock})=>{
-    const t=clock.elapsedTime
-    if(fire.current) {fire.current.scale.set(.91+Math.sin(t*4)*.07,1+Math.sin(t*8)*.16,1);fire.current.rotation.y=t*.46}
-    if(fireLight.current) fireLight.current.intensity=(night?6:.68)*(1+Math.sin(t*9)*.095)
-    if(night&&firefly.current){
-      for(let i=0;i<36;i++){
-        mat.position.set(Math.sin(i*8.194+t*.13)*8.8,.95+.52*Math.sin(i+t*.7),Math.cos(i*13.133+t*.16)*5.8)
-        mat.scale.setScalar(.014+.016*(.5+.5*Math.sin(i*1.1+t*2.2)));mat.updateMatrix();firefly.current.setMatrixAt(i,mat.matrix)
-      }
-      firefly.current.instanceMatrix.needsUpdate=true
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  }, [geo, look])
+  useEffect(() => () => { geo.dispose(); mat.dispose() }, [geo, mat])
+  return <mesh geometry={geo} material={mat} renderOrder={-10} />
+}
+
+/** Stars as tiny instanced meshes: WebGPU draws points one pixel wide, whatever their size. */
+function Stars() {
+  const n = 420
+  const mesh = useRef<THREE.InstancedMesh>(null)
+  // About 2.5 px across at 100 units, like the old 0.55-unit points.
+  const geo = useMemo(() => new THREE.IcosahedronGeometry(0.09, 0), [])
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#fff4d8', fog: false, transparent: true, opacity: 0.9, depthWrite: false }), [])
+  useEffect(() => {
+    const m = mesh.current
+    if (!m) return
+    const o = new THREE.Object3D()
+    for (let i = 0; i < n; i++) {
+      const u = 0.12 + 0.86 * Math.random(), a = Math.random() * Math.PI * 2, r = 100
+      o.position.set(r * Math.sqrt(1 - u * u) * Math.cos(a), r * u, r * Math.sqrt(1 - u * u) * Math.sin(a))
+      o.scale.setScalar(0.5 + Math.random())
+      o.updateMatrix()
+      m.setMatrixAt(i, o.matrix)
     }
-    if(wet){
-      const a=rain.getAttribute('position') as T.BufferAttribute
-      for(let i=0;i<a.count/2;i++){
-        const y=(((i*.3881-t*.81)%1)+1)%1*8+.64
-        const x=Math.sin(i*134.14)*12+y*.16,z=Math.cos(i*58.248)*8
-        a.setXYZ(i*2,x,y,z);a.setXYZ(i*2+1,x+.053,y+.34,z+.016)
-      }
-      a.needsUpdate=true
-    }
+    m.instanceMatrix.needsUpdate = true
+  }, [])
+  useFrame(({ clock }) => { mat.opacity = 0.75 + 0.2 * Math.sin(clock.elapsedTime * 1.3) })
+  useEffect(() => () => { geo.dispose(); mat.dispose() }, [geo, mat])
+  return <instancedMesh ref={mesh} args={[geo, mat, n]} frustumCulled={false} />
+}
+
+function Fireflies({ bounds }: { bounds: THREE.Box3 }) {
+  const n = 70
+  const mesh = useRef<THREE.InstancedMesh>(null)
+  const seeds = useMemo(() => Array.from({ length: n }, () => ({
+    x: THREE.MathUtils.lerp(bounds.min.x, bounds.max.x, Math.random()),
+    z: THREE.MathUtils.lerp(bounds.min.z, bounds.max.z, Math.random()),
+    p: Math.random() * 10,
+  })), [bounds])
+  const dummy = useMemo(() => new THREE.Object3D(), [])
+  const top = bounds.max.y
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime, m = mesh.current
+    if (!m) return
+    seeds.forEach((s, i) => {
+      dummy.position.set(s.x + Math.sin(t * 0.3 + s.p) * 0.6, top - 0.2 + 0.35 + 0.25 * Math.sin(t * 0.8 + s.p * 2), s.z + Math.cos(t * 0.25 + s.p) * 0.6)
+      dummy.scale.setScalar(0.018 * (0.4 + 0.6 * Math.max(0, Math.sin(t * 2 + s.p * 3))))
+      dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix)
+    })
+    m.instanceMatrix.needsUpdate = true
   })
+  return <instancedMesh ref={mesh} args={[undefined, undefined, n]} frustumCulled={false}>
+    <sphereGeometry args={[1, 8, 6]} />
+    <meshBasicMaterial color="#efff9a" toneMapped={false} />
+  </instancedMesh>
+}
+
+function Campfire({ at, night }: { at: THREE.Vector3; night: boolean }) {
+  const light = useRef<THREE.PointLight>(null)
+  const flames = useRef<THREE.Group>(null)
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime
+    if (light.current) light.current.intensity = (night ? 7 : 1.4) * (1 + 0.12 * Math.sin(t * 13) + 0.08 * Math.sin(t * 7.3))
+    flames.current?.children.forEach((c, i) => {
+      c.scale.set(1, 0.85 + 0.25 * Math.sin(t * (9 + i * 2.3) + i), 1)
+      c.rotation.y = t * (0.6 + i * 0.2)
+    })
+  })
+  return <group position={at}>
+    <group ref={flames} position-y={0.04}>
+      <mesh position-y={0.09}><coneGeometry args={[0.07, 0.2, 7]} /><meshBasicMaterial color="#ff9a3c" toneMapped={false} transparent opacity={0.92} /></mesh>
+      <mesh position={[0.03, 0.06, 0.02]}><coneGeometry args={[0.045, 0.13, 7]} /><meshBasicMaterial color="#ffd36b" toneMapped={false} /></mesh>
+      <mesh position={[-0.03, 0.05, -0.02]}><coneGeometry args={[0.04, 0.11, 7]} /><meshBasicMaterial color="#ffc24f" toneMapped={false} /></mesh>
+    </group>
+    <pointLight ref={light} position-y={0.25} color="#ff9440" distance={3.2} decay={1.6} />
+  </group>
+}
+
+export function Atmosphere({ period, bounds, campfire }: { period: Period; bounds: THREE.Box3 | null; campfire: THREE.Vector3 | null }) {
+  const look = LOOKS[period]
+  const { scene, gl } = useThree()
+  const sun = useRef<THREE.DirectionalLight>(null)
+  const hemi = useRef<THREE.HemisphereLight>(null)
+  const fill = useRef<THREE.DirectionalLight>(null)
+  const target = useRef({ look })
+  target.current.look = look
+
+  useEffect(() => {
+    const pmrem = new PMREMGenerator(gl as unknown as WebGPURenderer)
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environment = env
+    return () => { scene.environment = null; env.dispose(); pmrem.dispose() }
+  }, [gl, scene])
+
+  useEffect(() => {
+    scene.fog = new THREE.Fog(look.fog, 45, 120)
+  }, [scene, look.fog])
+
+  // Ease light colours and directions when the period changes.
+  const tmp = useMemo(() => ({ c: new THREE.Color(), v: new THREE.Vector3() }), [])
+  useFrame((_, dt) => {
+    const k = 1 - Math.exp(-dt * 2.5)
+    const l = target.current.look
+    if (sun.current) {
+      sun.current.color.lerp(tmp.c.set(l.sun), k)
+      sun.current.intensity += (l.sunPower - sun.current.intensity) * k
+      sun.current.position.lerp(tmp.v.set(...l.sunDir), k)
+    }
+    if (hemi.current) {
+      hemi.current.color.lerp(tmp.c.set(l.sky), k)
+      hemi.current.groundColor.lerp(tmp.c.set(l.ground), k)
+      hemi.current.intensity += (l.hemi - hemi.current.intensity) * k
+    }
+    if (fill.current) {
+      fill.current.color.lerp(tmp.c.set(l.fill), k)
+      fill.current.intensity += (l.fillPower - fill.current.intensity) * k
+    }
+    scene.environmentIntensity += (l.env - scene.environmentIntensity) * k
+    WIND.strength.value += (l.wind - WIND.strength.value) * k
+  })
+
+  const night = period === 'night'
+  // Lights get their first values once; later periods are eased in useFrame.
+  const first = useRef(look).current
   return <>
-    <hemisphereLight args={[info.sky,info.earth,night?1.18:weather==='clear'?1.54:1.76]}/>
-    <directionalLight ref={sun} position={info.pos as [number,number,number]} color={info.sun} intensity={info.power*(wet?.68:1)}
-      castShadow shadow-mapSize={[1024,1024]} shadow-camera-left={-13} shadow-camera-right={13}
-      shadow-camera-top={12} shadow-camera-bottom={-12} shadow-camera-near={.2} shadow-camera-far={53}
-      shadow-bias={-.0003} shadow-normalBias={.025}/>
-    <directionalLight position={[8,8,-5]} color={night?'#9ea3e1':'#ffeed4'} intensity={night?.43:.59}/>
-    {night&&<>
-      <instancedMesh ref={stars} args={[undefined,undefined,100]} frustumCulled={false}><octahedronGeometry args={[1,0]}/><meshBasicMaterial color="#fff2d5" fog={false}/></instancedMesh>
-      <instancedMesh ref={firefly} args={[undefined,undefined,36]} frustumCulled={false}><octahedronGeometry args={[1,0]}/><meshBasicMaterial color="#e7ed97"/></instancedMesh>
-    </>}
-    {wet&&<lineSegments ref={drops} geometry={rain} frustumCulled={false}><lineBasicMaterial color={night?'#b5c6e5':'#789795'} transparent opacity={.52} depthWrite={false}/></lineSegments>}
-    {!wet && <group position={[camp.animal[0],camp.animal[1]+.08,camp.animal[2]]}>
-      <group ref={fire}><mesh position-y={.10}><coneGeometry args={[.105,.3,7]}/><meshBasicMaterial color="#f7a847"/></mesh>
-        <mesh position={[.055,.05,.022]} rotation-z={-.2}><coneGeometry args={[.07,.16,7]}/><meshBasicMaterial color="#ffdb80"/></mesh></group>
-      <pointLight ref={fireLight} position-y={.30} color="#ff9c40" distance={4}/>
-    </group>}
+    <Backdrop look={look} />
+    <hemisphereLight ref={hemi} args={[first.sky, first.ground, first.hemi]} />
+    <directionalLight ref={sun} position={first.sunDir} color={first.sun} intensity={first.sunPower} castShadow
+      shadow-mapSize={[2048, 2048]} shadow-camera-left={-14} shadow-camera-right={14} shadow-camera-top={14} shadow-camera-bottom={-14}
+      shadow-camera-near={1} shadow-camera-far={70} shadow-bias={-0.0004} shadow-normalBias={0.03} />
+    <directionalLight ref={fill} position={[-10, 6, 12]} color={first.fill} intensity={first.fillPower} />
+    {night && <Stars />}
+    {night && bounds && <Fireflies bounds={bounds} />}
+    {campfire && <Campfire at={campfire} night={night || period === 'dusk'} />}
   </>
 }

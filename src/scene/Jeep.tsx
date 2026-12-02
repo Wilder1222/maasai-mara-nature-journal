@@ -1,0 +1,213 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import type { Route } from './parse'
+import { gltfLoader, jeepState, spawnEffect } from './runtime'
+import { useGame } from '../store/game'
+import type { TileId } from '../data/tiles'
+import { sfx } from '../audio/sound'
+
+const smoother = (x: number) => x * x * x * (x * (x * 6 - 15) + 10)
+const UP = new THREE.Vector3(0, 1, 0)
+
+function useJeepModel(fromScene: THREE.Object3D | null) {
+  const [model, setModel] = useState<THREE.Object3D | null>(null)
+  useEffect(() => {
+    if (fromScene) {
+      // Detach the jeep authored inside the diorama and drive it ourselves.
+      fromScene.removeFromParent()
+      fromScene.position.set(0, 0, 0); fromScene.rotation.set(0, 0, 0)
+      setModel(fromScene)
+      return
+    }
+    let alive = true
+    gltfLoader.loadAsync('/models/jeep.glb').then(g => {
+      if (!alive) return
+      g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true } })
+      setModel(g.scene)
+    }).catch(() => { if (alive) setModel(null) })
+    return () => { alive = false }
+  }, [fromScene])
+  return model
+}
+
+export function Jeep({ route, model: authored }: { route: Route; model: THREE.Object3D | null }) {
+  const model = useJeepModel(authored)
+  const group = useRef<THREE.Group>(null)
+  const body = useRef<THREE.Group>(null)
+  const travel = useRef<{ t: number; duration: number; dest: TileId | null }>({ t: 0, duration: 1, dest: null })
+  const honk = useRef({ t: 9 })
+  const period = useGame(s => s.period)
+  const honkTick = useGame(s => s.honk)
+  const wheels = useMemo(() => {
+    const list: THREE.Object3D[] = []
+    model?.traverse(o => { if (/wheel|tyre|tire/i.test(o.name)) list.push(o) })
+    return list
+  }, [model])
+  const tmp = useMemo(() => ({ q: new THREE.Quaternion(), m: new THREE.Matrix4(), f: new THREE.Vector3(), p: new THREE.Vector3(), lastS: 0 }), [])
+
+  // Start at the camp stop.
+  useEffect(() => {
+    const s = route.stops.get('camp') ?? 0
+    Object.assign(jeepState, { s, from: s, to: s, moving: false, trailFade: 0 })
+    route.at(s, jeepState.position)
+    route.tangent(s, jeepState.forward)
+    tmp.lastS = s
+  }, [route, tmp])
+
+  useEffect(() => {
+    if (!honkTick) return
+    honk.current.t = 0
+    sfx.honk()
+    spawnEffect({ kind: 'burst', position: jeepState.position.clone(), color: '#c9ad82', count: 18, size: 0.03, spread: 0.6, duration: 0.9 })
+  }, [honkTick])
+
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, 0.05)
+    const st = jeepState
+    const { dest, arrive } = useGame.getState()
+    if (dest && dest !== travel.current.dest) {
+      const target = route.stops.get(dest)
+      travel.current.dest = dest
+      if (target === undefined) { arrive(dest) } else {
+        st.from = st.s; st.to = target; st.moving = true; st.trailFade = 1
+        travel.current.t = 0
+        travel.current.duration = THREE.MathUtils.clamp(Math.abs(target - st.s) / 2.4, 1.2, 12)
+        sfx.engine()
+      }
+    }
+    if (st.moving) {
+      travel.current.t += dt
+      const k = smoother(Math.min(1, travel.current.t / travel.current.duration))
+      st.s = THREE.MathUtils.lerp(st.from, st.to, k)
+      if (k >= 1) {
+        st.moving = false
+        const d = travel.current.dest
+        travel.current.dest = null
+        if (d) arrive(d)
+      }
+    } else {
+      st.trailFade = Math.max(0, st.trailFade - dt * 0.45)
+      if (!dest) travel.current.dest = null
+    }
+    route.at(st.s, st.position)
+    const g = group.current
+    if (!g) return
+    const dir = Math.sign(st.to - st.from) || 1
+    route.tangent(st.s, tmp.f).multiplyScalar(st.moving ? dir : 1)
+    if (st.moving) st.forward.copy(tmp.f)
+    g.position.copy(st.position)
+    tmp.m.lookAt(tmp.p.set(0, 0, 0), tmp.p.copy(st.forward).negate(), UP)
+    tmp.q.setFromRotationMatrix(tmp.m)
+    g.quaternion.slerp(tmp.q, 1 - Math.exp(-dt * 8))
+    const moved = st.s - tmp.lastS
+    tmp.lastS = st.s
+    wheels.forEach(w => { w.rotation.x += Math.abs(moved) / 0.16 })
+    if (body.current) {
+      const time = performance.now() / 1000
+      const h = honk.current
+      h.t += dt
+      const shake = h.t < 0.8 ? Math.sin(h.t * 55) * 0.05 * (1 - h.t / 0.8) : 0
+      body.current.position.y = st.moving ? Math.abs(Math.sin(time * 11)) * 0.008 : 0
+      body.current.rotation.z = shake + (st.moving ? Math.sin(time * 7.3) * 0.012 : 0)
+      body.current.rotation.x = st.moving ? Math.sin(time * 5.1) * 0.01 : 0
+    }
+  })
+
+  const lights = period === 'night' || period === 'dusk'
+  return <group ref={group}>
+    <group ref={body}>
+      {model ? <primitive object={model} /> : <mesh position-y={0.18} castShadow><capsuleGeometry args={[0.13, 0.36, 6, 12]} /><meshStandardMaterial color="#a89b67" /></mesh>}
+    </group>
+    <JeepLights on={lights} />
+  </group>
+}
+
+/**
+ * Headlights stay in the scene all day at zero intensity: adding or removing lights changes the
+ * lighting code of every material, and WebGPU would rebuild all render pipelines at dusk.
+ */
+function JeepLights({ on }: { on: boolean }) {
+  const left = useRef<THREE.SpotLight>(null)
+  const right = useRef<THREE.SpotLight>(null)
+  const bulbs = useRef<THREE.Group>(null)
+  const target = useMemo(() => { const o = new THREE.Object3D(); o.position.set(0, 0, 2.4); return o }, [])
+  useEffect(() => {
+    if (left.current) left.current.target = target
+    if (right.current) right.current.target = target
+  }, [target])
+  useFrame((_, dt) => {
+    const goal = on ? 6 : 0
+    for (const l of [left.current, right.current]) if (l) l.intensity += (goal - l.intensity) * (1 - Math.exp(-dt * 3))
+    if (bulbs.current) bulbs.current.visible = on
+  })
+  return <>
+    <primitive object={target} />
+    <spotLight ref={left} position={[-0.12, 0.3, 0.42]} color="#ffe7b0" intensity={0} angle={0.55} penumbra={0.6} distance={5} decay={1.4} />
+    <spotLight ref={right} position={[0.12, 0.3, 0.42]} color="#ffe7b0" intensity={0} angle={0.55} penumbra={0.6} distance={5} decay={1.4} />
+    <group ref={bulbs} visible={false}>
+      <mesh position={[-0.12, 0.3, 0.46]}><sphereGeometry args={[0.025, 10, 8]} /><meshBasicMaterial color="#fff3c8" toneMapped={false} /></mesh>
+      <mesh position={[0.12, 0.3, 0.46]}><sphereGeometry args={[0.025, 10, 8]} /><meshBasicMaterial color="#fff3c8" toneMapped={false} /></mesh>
+    </group>
+  </>
+}
+
+/** Golden path: lit behind the jeep, faint ahead of it up to the destination. */
+export function Trail({ route }: { route: Route }) {
+  const { lit, ahead, head } = useMemo(() => {
+    const n = route.pts.length
+    const pos = new Float32Array(n * 2 * 3)
+    const uv = new Float32Array(n * 2 * 2)
+    const side = new THREE.Vector3(), tan = new THREE.Vector3()
+    for (let i = 0; i < n; i++) {
+      const p = route.pts[i]
+      tan.subVectors(route.pts[Math.min(n - 1, i + 1)], route.pts[Math.max(0, i - 1)]).normalize()
+      side.crossVectors(UP, tan).normalize().multiplyScalar(0.075)
+      pos.set([p.x + side.x, p.y + 0.03, p.z + side.z, p.x - side.x, p.y + 0.03, p.z - side.z], i * 6)
+      uv.set([route.cum[i] / route.length, 0, route.cum[i] / route.length, 1], i * 4)
+    }
+    const index: number[] = []
+    for (let i = 0; i < n - 1; i++) { const a = i * 2; index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
+    // Node materials read a normal even when unlit, so the ribbon gets one (straight up).
+    const normal = new Float32Array(n * 2 * 3)
+    for (let i = 1; i < normal.length; i += 3) normal[i] = 1
+    const make = () => {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+      g.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+      g.setIndex(index)
+      g.computeBoundingSphere()
+      g.setDrawRange(0, 0)
+      return g
+    }
+    const mat = (opacity: number) => new THREE.MeshBasicMaterial({ color: '#f4c552', transparent: true, opacity, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, side: THREE.DoubleSide })
+    return {
+      lit: new THREE.Mesh(make(), mat(0.9)),
+      ahead: new THREE.Mesh(make(), mat(0.32)),
+      head: new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, toneMapped: false, depthWrite: false })),
+    }
+  }, [route])
+  useEffect(() => () => { [lit, ahead, head].forEach(m => { m.geometry.dispose(); (m.material as THREE.Material).dispose() }) }, [lit, ahead, head])
+  useFrame(({ clock }) => {
+    const st = jeepState
+    const range = (m: THREE.Mesh, a: number, b: number) => {
+      const i0 = route.indexAt(Math.min(a, b)), i1 = route.indexAt(Math.max(a, b))
+      m.geometry.setDrawRange(i0 * 6, Math.max(0, i1 - i0) * 6)
+      // An empty range would still cost a (zero-length) draw call.
+      m.visible = i1 > i0
+    }
+    const fade = st.moving ? 1 : st.trailFade
+    range(lit, st.from, st.s)
+    range(ahead, st.s, st.moving ? st.to : st.s)
+    ;(lit.material as THREE.MeshBasicMaterial).opacity = 0.9 * fade * (0.85 + 0.15 * Math.sin(clock.elapsedTime * 6))
+    head.visible = st.moving
+    head.position.copy(st.position).setY(st.position.y + 0.05)
+    head.scale.setScalar(1 + 0.3 * Math.sin(clock.elapsedTime * 9))
+  })
+  return <>
+    <primitive object={lit} renderOrder={3} />
+    <primitive object={ahead} renderOrder={2} />
+    <primitive object={head} renderOrder={4} />
+  </>
+}

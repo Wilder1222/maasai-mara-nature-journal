@@ -1,0 +1,205 @@
+{
+ "stride": 8,
+ "meshes": {
+  "SM_Bush_0.002": {
+   "offset": 0,
+   "count": 1
+  },
+  "SM_Bush_1.002": {
+   "offset": 1,
+   "count": 8
+  },
+  "SM_Bush_2.002": {
+   "offset": 9,
+   "count": 7
+  },
+  "SM_Bush_3.002": {
+   "offset": 16,
+   "count": 4
+  },
+  "SM_Flower_0.001": {
+   "offset": 20,
+   "count": 108
+  },
+  "SM_Flower_1.001": {
+   "offset": 128,
+   "count": 92
+  },
+  "SM_Flower_2.001": {
+   "offset": 220,
+   "count": 84
+  },
+  "SM_Flower_3.001": {
+   "offset": 304,
+   "count": 104
+  },
+  "SM_Flower_4.001": {
+   "offset": 408,
+   "count": 95
+  },
+  "SM_Grass_dry_0.001": {
+   "offset": 503,
+   "count": 221
+  },
+  "SM_Grass_dry_1.001": {
+   "offset": 724,
+   "count": 214
+  },
+  "SM_Grass_dry_2.001": {
+   "offset": 938,
+   "count": 223
+  },
+  "SM_Grass_dry_3.001": {
+   "offset": 1161,
+   "count": 271
+  },
+  "SM_Grass_golden_0.001": {
+   "offset": 1432,
+   "count": 205
+  },
+  "SM_Grass_golden_1.001": {
+   "offset": 1637,
+   "count": 190
+  },
+  "SM_Grass_golden_2.001": {
+   "offset": 1827,
+   "count": 168
+  },
+  "SM_Grass_golden_3.001": {
+   "offset": 1995,
+   "count": 174
+  },
+  "SM_Grass_green_0.001": {
+   "offset": 2169,
+   "count": 469
+  },
+  "SM_Grass_green_1.001": {
+   "offset": 2638,
+   "count": 441
+  },
+  "SM_Grass_green_2.001": {
+   "offset": 3079,
+   "count": 400
+  },
+  "SM_Grass_green_3.001": {
+   "offset": 3479,
+   "count": 411
+  },
+  "SM_Grass_pale_0.001": {
+   "offset": 3890,
+   "count": 162
+  },
+  "SM_Grass_pale_1.001": {
+   "offset": 4052,
+   "count": 141
+  },
+  "SM_Grass_pale_2.001": {
+   "offset": 4193,
+   "count": 148
+  },
+  "SM_Grass_pale_3.001": {
+   "offset": 4341,
+   "count": 124
+  },
+  "SM_Grass_reed_0.001": {
+   "offset": 4465,
+   "count": 128
+  },
+  "SM_Grass_reed_1.001": {
+   "offset": 4593,
+   "count": 141
+  },
+  "SM_Grass_reed_2.001": {
+   "offset": 4734,
+   "count": 150
+  },
+  "SM_Grass_reed_3.001": {
+   "offset": 4884,
+   "count": 133
+  },
+  "SM_Grass_tall_0.001": {
+   "offset": 5017,
+   "count": 153
+  },
+  "SM_Grass_tall_1.001": {
+   "offset": 5170,
+   "count": 184
+  },
+  "SM_Grass_tall_2.001": {
+   "offset": 5354,
+   "count": 156
+  },
+  "SM_Grass_tall_3.001": {
+   "offset": 5510,
+   "count": 174
+  },
+  "SM_Litter_0.001": {
+   "offset": 5684,
+   "count": 174
+  },
+  "SM_Litter_1.001": {
+   "offset": 5858,
+   "count": 151
+  },
+  "SM_Litter_2.001": {
+   "offset": 6009,
+   "count": 166
+  },
+  "SM_Litter_3.001": {
+   "offset": 6175,
+   "count": 124
+  },
+  "SM_Litter_4.001": {
+   "offset": 6299,
+   "count": 157
+  },
+  "SM_Litter_5.001": {
+   "offset": 6456,
+   "count": 142
+  },
+  "SM_Pebble_0.001": {
+   "offset": 6598,
+   "count": 404
+  },
+  "SM_Pebble_1.001": {
+   "offset": 7002,
+   "count": 375
+  },
+  "SM_Pebble_2.001": {
+   "offset": 7377,
+   "count": 511
+  },
+  "SM_Pebble_3.001": {
+   "offset": 7888,
+   "count": 422
+  },
+  "SM_Pebble_4.001": {
+   "offset": 8310,
+   "count": 423
+  },
+  "SM_Pebble_5.001": {
+   "offset": 8733,
+   "count": 437
+  },
+  "SM_Twig_0.001": {
+   "offset": 9170,
+   "count": 47
+  },
+  "SM_Twig_1.001": {
+   "offset": 9217,
+   "count": 75
+  },
+  "SM_Twig_2.001": {
+   "offset": 9292,
+   "count": 36
+  },
+  "SM_Twig_3.001": {
+   "offset": 9328,
+   "count": 54
+  },
+  "SM_Twig_4.001": {
+   "offset": 9382,
+   "count": 68
+  }
+ }
+}

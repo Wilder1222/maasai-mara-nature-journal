@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_zebra_01
+reference: models/refs/v2/5.9_animal_zebra.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: 00eb599f-3601-4c47-9631-79fb658b901a
+page: https://hyper3d.ai/workspace/rodin/00eb599f-3601-4c47-9631-79fb658b901a
+prompt: Plains zebra (Equus quagga) with bold black-and-white stripes and an upright striped mane; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four hooves on the ground, full body, matte natural coat, no base, no ground plane.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 58.0}

@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_giraffe_01
+reference: models/refs/v2/5.2_animal_giraffe.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: f26cb887-3a09-417c-bb75-73875c720ef9
+page: https://hyper3d.ai/workspace/rodin/f26cb887-3a09-417c-bb75-73875c720ef9
+prompt: 
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 52.2}

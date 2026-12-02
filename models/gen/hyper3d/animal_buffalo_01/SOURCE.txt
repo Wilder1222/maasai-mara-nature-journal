@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_buffalo_01
+reference: models/refs/v2/5.8_animal_buffalo.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: 500526c0-c050-4e9b-bc1e-a627d06dc63d
+page: https://hyper3d.ai/workspace/rodin/500526c0-c050-4e9b-bc1e-a627d06dc63d
+prompt: African Cape buffalo (Syncerus caffer) bull with a heavy fused horn boss and a dark coat; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four hooves on the ground, full body, matte natural hide, no base, no ground plane.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 54.5}

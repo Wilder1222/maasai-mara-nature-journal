@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_lion_01
+reference: models/refs/v2/5.3_animal_lion.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: ef9c373f-e9d3-4e33-9d42-01f5373381eb
+page: https://hyper3d.ai/workspace/rodin/ef9c373f-e9d3-4e33-9d42-01f5373381eb
+prompt: Adult male African lion (Panthera leo) with a full dark-golden mane and tufted tail; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four paws on the ground, full body, matte natural fur, no base, no ground plane.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 54.1}

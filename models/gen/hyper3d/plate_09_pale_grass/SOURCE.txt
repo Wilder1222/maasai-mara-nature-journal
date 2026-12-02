@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: plate_09_pale_grass
+reference: models/refs/v2/4.9_plate_pale_grass.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: b2ee97b8-b0d9-46f0-844e-0dded5159208
+page: https://hyper3d.ai/workspace/rodin/b2ee97b8-b0d9-46f0-844e-0dded5159208
+prompt: Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: an open pale-golden grassland plain with gentle rolling undulations; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 65.8}

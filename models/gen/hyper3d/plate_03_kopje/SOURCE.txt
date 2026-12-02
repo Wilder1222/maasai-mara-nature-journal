@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: plate_03_kopje
+reference: models/refs/v2/4.3_plate_kopje.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: b77bdc2b-abad-4713-8ac4-291d9dc39f78
+page: https://hyper3d.ai/workspace/rodin/b77bdc2b-abad-4713-8ac4-291d9dc39f78
+prompt: Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: a granite kopje outcrop of large rounded boulders rising from golden grassland; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 72.2}

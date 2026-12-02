@@ -1,0 +1,6 @@
+{
+  "diorama": "/models/diorama.glb",
+  "jeep": "/models/jeep.glb",
+  "animals": ["elephant"],
+  "scatter": "/models/scatter.glb"
+}

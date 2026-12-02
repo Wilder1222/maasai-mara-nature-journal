@@ -1,0 +1,192 @@
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import type { HazardNode } from './parse'
+import { spawnEffect } from './runtime'
+import { useGame } from '../store/game'
+
+const easeOutBack = (x: number) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2
+
+function partsOf(o: THREE.Object3D) {
+  const canopy: THREE.Object3D[] = [], trunk: THREE.Object3D[] = [], stump: THREE.Object3D[] = []
+  o.traverse(c => {
+    if (c === o) return
+    if (/stump/i.test(c.name)) stump.push(c)
+    else if (/canopy|leaf|leaves|crown|foliage/i.test(c.name)) canopy.push(c)
+    else if (/trunk|stem|bark|branch/i.test(c.name)) trunk.push(c)
+  })
+  stump.forEach(s => { s.visible = false })
+  return { canopy, trunk, stump }
+}
+
+function TreeFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
+  const o = h.object
+  const parts = useMemo(() => ({ ...partsOf(o), scale: o.scale.clone(), rot: o.rotation.clone() }), [o])
+  const anim = useRef<{ mode: 'idle' | 'cut' | 'stump' | 'grow'; t: number }>({ mode: 'idle', t: 0 })
+  const prev = useRef(damaged)
+  useEffect(() => {
+    if (prev.current === damaged) return
+    prev.current = damaged
+    anim.current = { mode: damaged ? 'cut' : 'grow', t: 0 }
+    if (damaged) spawnEffect({ kind: 'burst', position: h.top, color: '#7f9a4c', count: 46, size: 0.05, spread: 1.2, speed: 0.6, gravity: 1.1, duration: 2.2 })
+    else spawnEffect({ kind: 'sparkle', position: h.center, color: '#d9f08a', count: 30, duration: 1.8 })
+  }, [damaged, h])
+  useFrame((_, dt) => {
+    const a = anim.current
+    a.t += dt
+    if (a.mode === 'cut') {
+      o.rotation.z = parts.rot.z + Math.sin(a.t * 38) * 0.07 * Math.max(0, 1 - a.t / 0.7)
+      if (a.t > 0.7) {
+        o.rotation.copy(parts.rot)
+        parts.canopy.forEach(c => { c.visible = false })
+        if (parts.stump.length) { parts.trunk.forEach(c => { c.visible = false }); parts.stump.forEach(c => { c.visible = true }) }
+        else if (parts.trunk.length) parts.trunk.forEach(c => c.scale.set(c.scale.x, c.scale.y * 0.22, c.scale.z))
+        else o.scale.set(parts.scale.x * 0.55, parts.scale.y * 0.16, parts.scale.z * 0.55)
+        a.mode = 'stump'
+      }
+    } else if (a.mode === 'grow') {
+      if (a.t < dt * 1.5) {
+        parts.canopy.forEach(c => { c.visible = true })
+        parts.stump.forEach(c => { c.visible = false })
+        parts.trunk.forEach(c => { c.visible = true; c.scale.set(c.scale.x, c.scale.y / (parts.stump.length ? 1 : 0.22), c.scale.z) })
+      }
+      const k = easeOutBack(Math.min(1, a.t / 1.9))
+      o.scale.copy(parts.scale).multiplyScalar(Math.max(0.04, k))
+      if (a.t > 1.9) { o.scale.copy(parts.scale); a.mode = 'idle' }
+    }
+  })
+  return null
+}
+
+interface Tinted { mat: THREE.MeshStandardMaterial; color: THREE.Color; rough: number }
+const MURK = new THREE.Color('#5a4733')
+
+function WaterFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
+  const tinted = useMemo(() => {
+    const list: Tinted[] = []
+    h.object.traverse(c => {
+      const m = c as THREE.Mesh
+      if (!m.isMesh) return
+      const mats = (Array.isArray(m.material) ? m.material : [m.material]).map(x => x.clone() as THREE.MeshStandardMaterial)
+      m.material = Array.isArray(m.material) ? mats : mats[0]
+      mats.forEach(mat => { if (mat.color) list.push({ mat, color: mat.color.clone(), rough: mat.roughness ?? 0.2 }) })
+    })
+    return list
+  }, [h])
+  const trash = useMemo(() => Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 9) * Math.PI * 2 + Math.random(), r = Math.sqrt(Math.random()) * h.radius * 0.65
+    return { x: h.center.x + Math.cos(a) * r, z: h.center.z + Math.sin(a) * r, p: Math.random() * 6, kind: i % 3, spin: Math.random() * Math.PI }
+  }), [h])
+  const group = useRef<THREE.Group>(null)
+  const level = useRef(0)
+  const prev = useRef(damaged)
+  useEffect(() => {
+    if (prev.current === damaged) return
+    prev.current = damaged
+    if (damaged) spawnEffect({ kind: 'ripple', position: h.top.clone().setY(h.top.y + 0.01), color: '#3e3226', radius: h.radius * 1.1, count: 4, duration: 2.4 })
+    else spawnEffect({ kind: 'sparkle', position: h.top, color: '#bfefff', count: 34, duration: 1.8 })
+  }, [damaged, h])
+  useFrame(({ clock }, dt) => {
+    level.current += ((damaged ? 1 : 0) - level.current) * (1 - Math.exp(-dt * 1.6))
+    const k = level.current
+    tinted.forEach(t => { t.mat.color.copy(t.color).lerp(MURK, k * 0.85); t.mat.roughness = t.rough + (0.75 - t.rough) * k })
+    const g = group.current
+    if (!g) return
+    g.visible = k > 0.03
+    g.children.forEach((c, i) => {
+      const s = trash[i]
+      c.position.set(s.x, h.top.y + 0.012 + 0.008 * Math.sin(clock.elapsedTime * 2 + s.p), s.z)
+      c.rotation.set(0.2 * Math.sin(clock.elapsedTime + s.p), s.spin + clock.elapsedTime * 0.1, 0)
+      c.scale.setScalar(k)
+    })
+  })
+  useEffect(() => () => tinted.forEach(t => t.mat.dispose()), [tinted])
+  return <group ref={group} visible={false}>
+    {trash.map((t, i) => t.kind === 0
+      ? <mesh key={i} rotation-z={Math.PI / 2} castShadow><cylinderGeometry args={[0.018, 0.018, 0.08, 10]} /><meshStandardMaterial color="#8fc1d8" roughness={0.25} transparent opacity={0.85} /></mesh>
+      : t.kind === 1
+        ? <mesh key={i} castShadow><boxGeometry args={[0.07, 0.012, 0.05]} /><meshStandardMaterial color="#d8d2c4" roughness={0.8} /></mesh>
+        : <mesh key={i} castShadow><cylinderGeometry args={[0.02, 0.02, 0.04, 12]} /><meshStandardMaterial color="#b2533e" metalness={0.6} roughness={0.35} /></mesh>)}
+  </group>
+}
+
+function FireFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
+  const camp = /^fire_camp/i.test(h.name)
+  const flames = useMemo(() => Array.from({ length: camp ? 6 : 7 }, (_, i) => {
+    const a = (i / 7) * Math.PI * 2 + Math.random() * 0.6, r = (camp ? 0.35 : h.radius * 0.7) * Math.sqrt(Math.random())
+    return { x: Math.cos(a) * r, z: Math.sin(a) * r, s: 0.6 + Math.random() * 0.7, p: Math.random() * 10 }
+  }), [h, camp])
+  const group = useRef<THREE.Group>(null)
+  const light = useRef<THREE.PointLight>(null)
+  const level = useRef(0)
+  const smokeClock = useRef(0)
+  const prev = useRef(damaged)
+  const alertFrom = useGame(s => s.alertFrom)
+  useEffect(() => {
+    if (prev.current === damaged) return
+    prev.current = damaged
+    if (damaged) { alertFrom('fire'); spawnEffect({ kind: 'smoke', position: h.top, color: '#6d665e', count: 14, size: 0.09, duration: 2.6 }) }
+    else {
+      spawnEffect({ kind: 'rain', position: h.center.clone().setY(h.center.y - 0.2), radius: Math.max(1.1, h.radius * 1.6), duration: 3.2 })
+      setTimeout(() => spawnEffect({ kind: 'smoke', position: h.top, color: '#e8e4dc', count: 18, size: 0.08, duration: 2.4 }), 1500)
+    }
+  }, [damaged, h, alertFrom])
+  useFrame(({ clock }, dt) => {
+    // Rain needs a moment to put the fire out.
+    const goal = damaged ? 1 : 0
+    const rate = damaged ? 1.8 : 0.9
+    level.current += (goal - level.current) * (1 - Math.exp(-dt * rate))
+    const k = level.current
+    const g = group.current
+    if (g) {
+      g.visible = k > 0.02
+      g.children.forEach((c, i) => {
+        const f = flames[i]
+        if (!f) return
+        const flick = 0.75 + 0.35 * Math.sin(clock.elapsedTime * (9 + i) + f.p)
+        c.scale.set(f.s * k, f.s * k * flick, f.s * k)
+      })
+    }
+    if (light.current) light.current.intensity = 5 * k * (1 + 0.15 * Math.sin(clock.elapsedTime * 14))
+    if (damaged) {
+      smokeClock.current += dt
+      if (smokeClock.current > 1.2) { smokeClock.current = 0; spawnEffect({ kind: 'smoke', position: h.top, color: '#5f5953', count: 8, size: 0.08, duration: 2.6 }) }
+    }
+  })
+  return <group position={[h.center.x, h.top.y - (camp ? 0.05 : 0.08), h.center.z]}>
+    <group ref={group} visible={false}>
+      {flames.map((f, i) => <group key={i} position={[f.x, 0, f.z]}>
+        <mesh position-y={0.11}><coneGeometry args={[0.065, 0.24, 7]} /><meshBasicMaterial color="#ff8a32" toneMapped={false} transparent opacity={0.9} depthWrite={false} /></mesh>
+        <mesh position-y={0.07}><coneGeometry args={[0.04, 0.14, 7]} /><meshBasicMaterial color="#ffd96e" toneMapped={false} /></mesh>
+      </group>)}
+    </group>
+    <pointLight ref={light} position-y={0.4} color="#ff7a2e" intensity={0} distance={4} decay={1.5} />
+  </group>
+}
+
+function TrapFX({ h, active }: { h: HazardNode; active: boolean }) {
+  const clockRef = useRef(0)
+  useEffect(() => { h.object.visible = active }, [active, h])
+  useFrame((_, dt) => {
+    if (!active) return
+    clockRef.current += dt
+    if (clockRef.current > 2.6) { clockRef.current = 0; spawnEffect({ kind: 'sparkle', position: h.top, color: '#fff2b0', count: 8, size: 0.03, duration: 0.9 }) }
+  })
+  return null
+}
+
+export function Hazards({ list }: { list: HazardNode[] }) {
+  const state = useGame(s => s.hazards)
+  const trap = useGame(s => s.trap)
+  return <>
+    {list.map(h => {
+      const damaged = !!state[h.name]?.damaged
+      switch (h.kind) {
+        case 'tree': return <TreeFX key={h.name} h={h} damaged={damaged} />
+        case 'water': return <WaterFX key={h.name} h={h} damaged={damaged} />
+        case 'fire': return <FireFX key={h.name} h={h} damaged={damaged} />
+        case 'trap': return <TrapFX key={h.name} h={h} active={trap === h.name} />
+      }
+    })}
+  </>
+}

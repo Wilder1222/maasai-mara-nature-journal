@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react'
+import { BookOpen, Car, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sun, Sunrise, Sunset, Volume2, VolumeX } from 'lucide-react'
+import { useGame, type Period, type View } from '../store/game'
+import { TILE_BY_ID } from '../data/tiles'
+import { sfx } from '../audio/sound'
+
+const PERIODS: { id: Period; label: string; temp: number; Icon: typeof Sun }[] = [
+  { id: 'morning', label: '清晨', temp: 24, Icon: Sunrise },
+  { id: 'noon', label: '正午', temp: 28, Icon: Sun },
+  { id: 'dusk', label: '黄昏', temp: 29, Icon: Sunset },
+  { id: 'night', label: '星夜', temp: 22, Icon: Moon },
+]
+
+function EcoMeter() {
+  const eco = useGame(s => s.eco)
+  const mood = eco >= 85 ? '生机勃勃' : eco >= 60 ? '有些受伤' : eco >= 35 ? '需要帮助' : '岌岌可危'
+  return <div className="card px-4 py-2.5 w-[min(340px,44vw)] pointer-events-auto" role="meter" aria-valuenow={eco} aria-valuemin={0} aria-valuemax={100} aria-label="草原生态健康度">
+    <div className="flex items-center justify-between text-[13px] font-semibold">
+      <span className="flex items-center gap-1.5 text-olive-deep"><Leaf size={15} />草原生态健康度</span>
+      <span className="tabular-nums"><b className="text-[15px]">{eco}</b><span className="text-ink-soft"> · {mood}</span></span>
+    </div>
+    <div className="mt-2 h-2.5 rounded-full bg-[#e7dccb] overflow-hidden">
+      <div className="h-full meter transition-[width] duration-700 ease-out" style={{ width: `${eco}%`, backgroundSize: `${(100 / Math.max(eco, 1)) * 100}% 100%` }} />
+    </div>
+  </div>
+}
+
+function WeatherCard() {
+  const period = useGame(s => s.period)
+  const setPeriod = useGame(s => s.setPeriod)
+  return <div className="card p-1.5 flex gap-1 pointer-events-auto" role="radiogroup" aria-label="昼夜">
+    {PERIODS.map(({ id, label, temp, Icon }) => {
+      const on = id === period
+      return <button key={id} role="radio" aria-checked={on} onClick={() => { sfx.unlock(); sfx.click(); setPeriod(id) }}
+        className={`chip flex-col !gap-1 !px-3 !py-2 ${on ? 'bg-olive-deep text-paper shadow-md' : 'text-ink hover:bg-clay/15'}`}>
+        <Icon size={17} />
+        <span className="text-[12px]">{label}</span>
+        <span className={`text-[11px] tabular-nums ${on ? 'text-paper/80' : 'text-ink-soft'}`}>{temp}°</span>
+      </button>
+    })}
+  </div>
+}
+
+export function TopBar() {
+  const muted = useGame(s => s.muted)
+  const toggleMute = useGame(s => s.toggleMute)
+  const setModal = useGame(s => s.setModal)
+  const stamps = useGame(s => s.stamps)
+  const count = Object.keys(stamps).length
+  return <header className="absolute inset-x-0 top-0 p-4 flex items-start justify-between gap-4 pointer-events-none">
+    <div className="card pl-3 pr-5 py-2.5 flex items-center gap-3 pointer-events-auto">
+      <img src="/mara.svg" alt="" className="w-10 h-10 rounded-xl" />
+      <div>
+        <div className="text-[17px] font-bold tracking-wide">马拉自然志</div>
+        <div className="text-[12px] text-ink-soft tracking-wider">马赛马拉 3D 非洲动物世界</div>
+      </div>
+    </div>
+    <EcoMeter />
+    <div className="flex flex-col items-end gap-2 pointer-events-auto">
+      <WeatherCard />
+      <div className="card p-1 flex gap-1">
+        <button className="icon-btn" onClick={() => { sfx.unlock(); toggleMute() }} aria-label={muted ? '打开声音' : '静音'} title={muted ? '打开声音' : '静音'}>
+          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
+        <button className="chip text-ink hover:bg-clay/15" onClick={() => setModal('passport')}><BookOpen size={16} />探险护照 <span className="tabular-nums text-clay-deep">{count}/12</span></button>
+        <button className="chip text-ink hover:bg-clay/15" onClick={() => setModal('quiz')}><HelpCircle size={16} />科普测验</button>
+      </div>
+    </div>
+  </header>
+}
+
+const VIEWS: { id: View; label: string; Icon: typeof Car }[] = [
+  { id: 'orbit', label: '自由视角', Icon: Orbit },
+  { id: 'follow', label: '跟随车视角', Icon: Car },
+  { id: 'balloon', label: '热气球俯瞰', Icon: CloudSun },
+]
+
+export function ViewDock() {
+  const view = useGame(s => s.view)
+  const setView = useGame(s => s.setView)
+  const zoomBy = useGame(s => s.zoomBy)
+  const dest = useGame(s => s.dest)
+  return <div className="absolute left-4 bottom-4 flex items-end gap-2 pointer-events-none">
+    <div className="card p-1.5 flex gap-1 pointer-events-auto" role="radiogroup" aria-label="视角">
+      {VIEWS.map(({ id, label, Icon }) => <button key={id} role="radio" aria-checked={view === id} onClick={() => { sfx.click(); setView(id) }}
+        className={`chip ${view === id ? 'bg-olive-deep text-paper' : 'text-ink hover:bg-clay/15'}`}><Icon size={16} />{label}</button>)}
+    </div>
+    <div className="card p-1 flex flex-col pointer-events-auto">
+      <button className="icon-btn" onClick={() => zoomBy(2.5)} aria-label="放大"><Plus size={18} /></button>
+      <button className="icon-btn" onClick={() => zoomBy(-2.5)} aria-label="缩小"><Minus size={18} /></button>
+    </div>
+    {dest && <div className="card px-4 py-2.5 text-[13px] font-semibold rise pointer-events-auto">
+      <span className="inline-block w-2 h-2 rounded-full bg-clay mr-2 animate-pulse" />吉普车正驶往 · {TILE_BY_ID[dest].short}
+    </div>}
+  </div>
+}
+
+export function Toast() {
+  const toast = useGame(s => s.toast)
+  const [shown, setShown] = useState(toast)
+  useEffect(() => {
+    if (!toast) return
+    setShown(toast)
+    const t = setTimeout(() => setShown(null), toast.tone === 'angry' ? 5200 : 3800)
+    return () => clearTimeout(t)
+  }, [toast])
+  if (!shown) return null
+  const tone = { calm: 'border-olive/50', angry: 'border-clay-deep/70', info: 'border-clay/40', warn: 'border-[#b2412e]/60', good: 'border-olive/60' }[shown.tone]
+  return <div key={shown.tick} role="status" aria-live="polite"
+    className={`toast absolute left-1/2 bottom-24 max-w-[min(560px,86vw)] card px-5 py-3 text-[14px] font-medium border-2 ${tone} pointer-events-none`}>
+    {shown.text}
+  </div>
+}
+
+export function Veil() {
+  const status = useGame(s => s.status)
+  const text = useGame(s => s.statusText)
+  if (status === 'ready') return null
+  return <div className="absolute inset-0 grid place-items-center bg-ivory/70 backdrop-blur-sm">
+    <div className="card px-8 py-6 text-center max-w-md">
+      <img src="/mara.svg" alt="" className="w-12 h-12 mx-auto rounded-xl" />
+      {status === 'loading' && <>
+        <div className="mt-3 font-bold">正在铺开马赛马拉沙盘…</div>
+        <div className="mt-1 text-ink-soft text-sm tabular-nums">{text}</div>
+      </>}
+      {status !== 'loading' && <>
+        <div className="mt-3 font-bold">沙盘模型还没有导出</div>
+        <div className="mt-1 text-ink-soft text-sm">请在 Blender 中运行导出脚本，生成 public/models/diorama.glb 后刷新页面。</div>
+        <div className="mt-2 text-[11px] text-ink-soft/70 break-all">{text}</div>
+      </>}
+    </div>
+  </div>
+}

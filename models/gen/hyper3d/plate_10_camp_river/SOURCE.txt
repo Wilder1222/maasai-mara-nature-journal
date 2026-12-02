@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: plate_10_camp_river
+reference: models/refs/v2/4.10_plate_camp_river.jpg
+tier: user web (tier unknown)  mesh: unknown (web)  format: glb
+generation_id: 11900ebc-0454-4208-a7a3-e9ad06df6dc4
+page: https://hyper3d.ai/workspace/rodin/11900ebc-0454-4208-a7a3-e9ad06df6dc4
+prompt: 
+files: base.glb, base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 1000000, "images": ["2048x2048", "2048x2048", "2048x2048"], "mb": 43.3}

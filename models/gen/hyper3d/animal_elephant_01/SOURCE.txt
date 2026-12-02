@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_elephant_01
+reference: models/refs/v2/5.1_animal_elephant.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb  account: re-signed-in (MCP)
+generation_id: 6aeab1e2-037d-4380-b0b1-0ee39225268f
+page: https://hyper3d.ai/workspace/rodin/6aeab1e2-037d-4380-b0b1-0ee39225268f
+prompt: Adult African savanna elephant (Loxodonta africana) bull with large fan-shaped ears, long curved ivory tusks, a raised curling trunk and deeply wrinkled grey skin; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four feet on the ground, full body, matte natural skin, no base, no ground plane.
+files: base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 61.0}

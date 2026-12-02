@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: prop_stump_sapling_01
+reference: models/refs/v2/6.6_prop_stump_sapling.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb  account: new (MCP)
+generation_id: 034f4ee3-d63f-4eba-bcbd-5348bbae29d3
+page: https://hyper3d.ai/workspace/rodin/034f4ee3-d63f-4eba-bcbd-5348bbae29d3
+prompt: Cut tree stump with a flat sawn top showing growth rings, rough cracked bark and spreading roots, with a small young green sapling sprouting beside it; stylized-realistic collectible miniature, matte natural materials, no base, no ground plane.
+files: base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 72.0}

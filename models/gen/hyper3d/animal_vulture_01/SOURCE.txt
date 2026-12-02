@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_vulture_01
+reference: models/refs/v2/7.5_animal_vulture.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb  account: new (MCP)
+generation_id: 8b729884-044f-4689-884b-48a2d4365574
+page: https://hyper3d.ai/workspace/rodin/8b729884-044f-4689-884b-48a2d4365574
+prompt: African white-backed vulture (Gyps africanus) standing with folded brown wings, a pale bare neck, white neck ruff and a hooked grey beak; stylized-realistic collectible miniature, anatomically accurate proportions, standing on both feet, matte feathers, no base, no ground plane.
+files: base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 50.6}

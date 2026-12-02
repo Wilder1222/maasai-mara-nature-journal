@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: prop_tent_camp_01
+reference: models/refs/v2/6.4_prop_tent_camp.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb  account: new (MCP)
+generation_id: fdd585fd-2434-46b6-a6af-5a4f4c82aef1
+page: https://hyper3d.ai/workspace/rodin/fdd585fd-2434-46b6-a6af-5a4f4c82aef1
+prompt: Safari canvas tent with a cream ridge roof, rolled-up door flap and guy ropes, standing on a raised wooden deck platform with railings and front steps; stylized-realistic collectible miniature, matte canvas and weathered wood, no ground plane.
+files: base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 49.5}

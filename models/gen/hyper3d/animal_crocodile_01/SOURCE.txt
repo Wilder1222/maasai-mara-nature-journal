@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_crocodile_01
+reference: models/refs/v2/7.3_animal_crocodile.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb  account: new (MCP)
+generation_id: d4c54847-e5e9-4d96-982d-147b6e3a6eeb
+page: https://hyper3d.ai/workspace/rodin/d4c54847-e5e9-4d96-982d-147b6e3a6eeb
+prompt: Nile crocodile (Crocodylus niloticus) lying low with its mouth closed, a long tail, ridged armoured back scutes and olive-green skin; stylized-realistic collectible miniature, anatomically accurate adult proportions, all four legs on the ground, matte skin, no base, no ground plane.
+files: base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 55.4}

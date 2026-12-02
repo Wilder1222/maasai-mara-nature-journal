@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: plate_05_mud
+reference: models/refs/v2/4.5_plate_mud.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: 8c78da3b-dd19-4e6b-8a93-106d92ab55c7
+page: https://hyper3d.ai/workspace/rodin/8c78da3b-dd19-4e6b-8a93-106d92ab55c7
+prompt: Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: a wet mud wallow with dark muddy pools, reeds and trampled earth; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 64.8}

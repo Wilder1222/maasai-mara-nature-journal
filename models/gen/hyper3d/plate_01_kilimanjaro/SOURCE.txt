@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: plate_01_kilimanjaro
+reference: models/refs/v2/4.1_plate_kilimanjaro.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: db082f6f-1f3c-46fe-9fac-c0f49a78a855
+page: https://hyper3d.ai/workspace/rodin/db082f6f-1f3c-46fe-9fac-c0f49a78a855
+prompt: Miniature tabletop diorama terrain tile with an irregular puzzle-piece outline: a snow-capped volcanic peak (Mount Kilimanjaro) with rocky slopes and sparse alpine scrub; vertical side walls show layered sedimentary rock strata; matte hand-crafted miniature look, no animals.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 66.4}

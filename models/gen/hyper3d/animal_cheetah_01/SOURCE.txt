@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_cheetah_01
+reference: models/refs/v2/5.6_animal_cheetah.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: 9572cdeb-d4da-47f0-bb53-6799204ac76f
+page: https://hyper3d.ai/workspace/rodin/9572cdeb-d4da-47f0-bb53-6799204ac76f
+prompt: East African cheetah (Acinonyx jubatus) with a slender body, solid black spots and black tear marks from the eyes to the mouth; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four paws on the ground, full body, matte natural fur, no base, no ground plane.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 59.5}

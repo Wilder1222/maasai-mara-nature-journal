@@ -1,0 +1,9 @@
+Hyper3D Rodin generation
+asset: animal_rhino_01
+reference: models/refs/v2/5.4_animal_rhino.jpg
+tier: Gen-2.5-Max  mesh: Raw  format: glb
+generation_id: 1969cd23-ff73-4a95-b8d0-a54243e21b77
+page: https://hyper3d.ai/workspace/rodin/1969cd23-ff73-4a95-b8d0-a54243e21b77
+prompt: Black rhinoceros (Diceros bicornis) with two horns, a hooked prehensile upper lip and thick grey wrinkled skin; stylized-realistic collectible miniature figurine, anatomically accurate adult proportions, standing with all four feet on the ground, full body, matte natural skin, no base, no ground plane.
+files: base_basic_shaded.glb, base_basic_pbr.glb
+stats: {"tris": 500000, "images": ["2048x2048", "6144x6144", "2048x2048"], "mb": 50.4}
