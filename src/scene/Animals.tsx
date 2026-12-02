@@ -9,6 +9,7 @@ import type { Diorama, Spot } from './parse'
 import { animalTaps, disposeObject, gltfLoader, spawnEffect } from './runtime'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
+import { asset } from '../asset'
 
 /** Model height in board units (the jeep is ~0.6 tall). */
 const HEIGHT: Record<SpeciesId, number> = {
@@ -355,7 +356,7 @@ export function Animals({ diorama, animals }: { diorama: Diorama; animals: strin
     let alive = true
     const albedo = albedoFor()
     for (const id of animals) {
-      gltfLoader.loadAsync(`/models/animals/${id}.glb`).then(g => {
+      gltfLoader.loadAsync(asset(`models/animals/${id}.glb`)).then(g => {
         // Clones share these materials, so this runs once per species.
         g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m?.color) m.color.multiplyScalar(albedo) })
         if (alive) setModels(m => ({ ...m, [id]: g }))

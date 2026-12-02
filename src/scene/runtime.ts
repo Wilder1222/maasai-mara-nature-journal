@@ -1,11 +1,10 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
-// Loaders accept the compressed glTF the asset pipeline produces (Meshopt or Draco, WebP textures).
-const draco = new DRACOLoader().setDecoderPath('/draco/')
-export const gltfLoader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder)
+// Loaders accept the compressed glTF the asset pipeline produces (Meshopt geometry, WebP textures).
+// No Draco: its decoder would have to ship as separate files, and no asset uses it.
+export const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 
 // Mutable per-frame state shared by the jeep, the trail and the camera rig.
 // It lives outside React so the 60 fps loop never triggers re-renders.

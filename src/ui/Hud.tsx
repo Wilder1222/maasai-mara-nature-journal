@@ -3,6 +3,7 @@ import { BookOpen, Car, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Su
 import { useGame, type Period, type View } from '../store/game'
 import { TILE_BY_ID } from '../data/tiles'
 import { sfx } from '../audio/sound'
+import { asset } from '../asset'
 
 const PERIODS: { id: Period; label: string; temp: number; Icon: typeof Sun }[] = [
   { id: 'morning', label: '清晨', temp: 24, Icon: Sunrise },
@@ -49,7 +50,7 @@ export function TopBar() {
   const count = Object.keys(stamps).length
   return <header className="absolute inset-x-0 top-0 p-4 flex items-start justify-between gap-4 pointer-events-none">
     <div className="card pl-3 pr-5 py-2.5 flex items-center gap-3 pointer-events-auto">
-      <img src="/mara.svg" alt="" className="w-10 h-10 rounded-xl" />
+      <img src={asset('mara.svg')} alt="" className="w-10 h-10 rounded-xl" />
       <div>
         <div className="text-[17px] font-bold tracking-wide">马拉自然志</div>
         <div className="text-[12px] text-ink-soft tracking-wider">马赛马拉 3D 非洲动物世界</div>
@@ -118,7 +119,7 @@ export function Veil() {
   if (status === 'ready') return null
   return <div className="absolute inset-0 grid place-items-center bg-ivory/70 backdrop-blur-sm">
     <div className="card px-8 py-6 text-center max-w-md">
-      <img src="/mara.svg" alt="" className="w-12 h-12 mx-auto rounded-xl" />
+      <img src={asset('mara.svg')} alt="" className="w-12 h-12 mx-auto rounded-xl" />
       {status === 'loading' && <>
         <div className="mt-3 font-bold">正在铺开马赛马拉沙盘…</div>
         <div className="mt-1 text-ink-soft text-sm tabular-nums">{text}</div>

@@ -10,6 +10,7 @@ import { postTarget, renderGate } from './PostFX'
 import { gltfLoader, animalTaps, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
 import { useGame } from '../store/game'
+import { asset } from '../asset'
 import { sfx } from '../audio/sound'
 import { isTileId, type TileId } from '../data/tiles'
 
@@ -46,7 +47,7 @@ export function useWorld() {
     let alive = true
     setStatus('loading', '0%')
     const scatter = loadScatter()
-    gltfLoader.loadAsync('/models/diorama.glb', e => {
+    gltfLoader.loadAsync(asset('models/diorama.glb'), e => {
       if (e.total) setStatus('loading', `${Math.round((e.loaded / e.total) * 100)}%`)
     }).then(async gltf => {
       const group = await scatter
@@ -121,9 +122,9 @@ function swayKind(name: string): SwayKind | null {
 async function loadScatter(): Promise<THREE.Group | null> {
   try {
     const [gltf, index, bin] = await Promise.all([
-      gltfLoader.loadAsync('/models/scatter.glb'),
-      fetch('/models/scatter.json').then(r => r.json() as Promise<{ stride: number; meshes: Record<string, { offset: number; count: number }> }>),
-      fetch('/models/scatter.bin').then(r => r.arrayBuffer()),
+      gltfLoader.loadAsync(asset('models/scatter.glb')),
+      fetch(asset('models/scatter.json')).then(r => r.json() as Promise<{ stride: number; meshes: Record<string, { offset: number; count: number }> }>),
+      fetch(asset('models/scatter.bin')).then(r => r.arrayBuffer()),
     ])
     const data = new Float32Array(bin)
     const g = new THREE.Group()

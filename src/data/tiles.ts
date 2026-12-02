@@ -1,4 +1,5 @@
 import type { SpeciesId } from './species'
+import { asset } from '../asset'
 
 export type TileId = 'camp' | SpeciesId
 
@@ -17,7 +18,7 @@ export const ROUTE_ORDER: TileId[] = [
   'giraffe', 'leopard', 'rhino', 'lion', 'wildebeest',
 ]
 
-const art = (id: TileId) => (id === 'camp' ? '/art/tiles/camp.webp' : `/art/animals/${id}.webp`)
+const art = (id: TileId) => asset(id === 'camp' ? 'art/tiles/camp.webp' : `art/animals/${id}.webp`)
 
 const LIST: Omit<TileInfo, 'art'>[] = [
   { id: 'camp', name: '东部帆布游猎营地', short: '游猎营地', species: null, desc: '帆布帐篷、篝火和弯弯的河湾。旅程从这里出发。' },

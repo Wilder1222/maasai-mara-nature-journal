@@ -1,5 +1,6 @@
 // Science content follows the project document (技术方案 v2.0, 1.3 / 2.3).
 // Field footage: Wikimedia Commons clips, credited per clip (see public/media/CREDITS.md).
+import { asset } from '../asset'
 
 export type SpeciesId =
   | 'elephant' | 'giraffe' | 'lion' | 'rhino' | 'leopard'
@@ -39,7 +40,7 @@ export const IUCN_COLOR: Record<Iucn, string> = {
   CR: '#b2412e', EN: '#c86a33', VU: '#c88a4b', NT: '#8c8f46', LC: '#667340',
 }
 
-const media = (id: SpeciesId) => ({ video: `/media/${id}.mp4`, poster: `/media/${id}.webp`, art: `/art/animals/${id}.webp` })
+const media = (id: SpeciesId) => ({ video: asset(`media/${id}.mp4`), poster: asset(`media/${id}.webp`), art: asset(`art/animals/${id}.webp`) })
 
 export const SPECIES: Species[] = [
   {

@@ -4,6 +4,7 @@ import { IUCN_COLOR, IUCN_LABEL, RESERVE, SPECIES_BY_ID, type SpeciesId } from '
 import { ROUTE_ORDER, TILE_BY_ID, type TileId } from '../data/tiles'
 import { useGame, type EcoTopic } from '../store/game'
 import { sfx } from '../audio/sound'
+import { asset } from '../asset'
 
 const ECO: Record<EcoTopic, { title: string; text: string; fix: string; Icon: typeof Flame; FixIcon: typeof Sprout }> = {
   tree: { title: '过度砍伐', text: '金合欢是长颈鹿的餐桌，也是花豹藏猎物的树屋。砍掉一棵树，许多动物会失去食物和庇护。', fix: '补种幼苗', Icon: TreePine, FixIcon: Sprout },
@@ -112,7 +113,7 @@ function EcoCard({ topic, name }: { topic: EcoTopic; name?: string }) {
 function ReserveCard() {
   const travelTo = useGame(s => s.travelTo)
   return <div className="p-5">
-    <img src="/art/overview.webp" alt="" className="w-full aspect-[16/9] object-cover rounded-xl" />
+    <img src={asset('art/overview.webp')} alt="" className="w-full aspect-[16/9] object-cover rounded-xl" />
     <h2 className="mt-3 text-[19px] font-bold">{RESERVE.name}</h2>
     <div className="font-latin italic text-[13px] text-ink-soft">{RESERVE.english}</div>
     <dl className="mt-3 grid grid-cols-2 gap-2">
