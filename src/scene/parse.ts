@@ -3,7 +3,8 @@ import { ROUTE_ORDER, isTileId, type TileId } from '../data/tiles'
 import type { HazardKind } from '../store/game'
 
 /**
- * Asset contract for /models/diorama.glb (Blender object names; glTF drops '.'):
+ * Asset contract for the board assembled from the split files in /models (manifest v2: plates, road and water,
+ * props; Blender object names, glTF drops '.'):
  *   tile_<id>         tile root (Empty or ground mesh), everything of a tile is parented under it
  *   ground_<id>       terrain surface         road_<id> / road     sandy road surface
  *   route_line        road centre line as loose edges, one open chain

@@ -56,11 +56,10 @@ export function useWorld() {
     const progress = (k: number) => setStatus('loading', `${Math.round(k * 100)}%`)
     ;(async () => {
       const manifest = await loadManifest()
-      // v2: split files, first screen first. v1: the single diorama.glb.
-      const split = (manifest.version ?? 1) >= 2 && !!manifest.plates?.length
-      const board = split
-        ? await loadBoard(manifest, progress)
-        : { root: (await gltfLoader.loadAsync(asset('models/diorama.glb'), e => { if (e.total) progress(e.loaded / e.total) })).scene, routePoints: null }
+      // Split files (manifest v2, models/scripts/v2_export.py), first screen first. The v1 single diorama.glb is gone.
+      if ((manifest.version ?? 1) < 2 || !manifest.plates?.length) throw new Error('public/models/manifest.json: no v2 plates')
+      const split = true
+      const board = await loadBoard(manifest, progress)
       if (!alive) return
       const diorama = parseDiorama(board.root)
       if (board.routePoints && board.routePoints.length > 1) diorama.routePoints = board.routePoints

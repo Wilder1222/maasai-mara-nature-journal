@@ -126,7 +126,7 @@ export function Veil() {
       </>}
       {status !== 'loading' && <>
         <div className="mt-3 font-bold">沙盘模型还没有导出</div>
-        <div className="mt-1 text-ink-soft text-sm">请在 Blender 中运行导出脚本，生成 public/models/diorama.glb 后刷新页面。</div>
+        <div className="mt-1 text-ink-soft text-sm">请在 Blender 中运行 models/scripts/v2_export.py，生成 public/models/manifest.json 和分包模型后刷新页面。</div>
         <div className="mt-2 text-[11px] text-ink-soft/70 break-all">{text}</div>
       </>}
     </div>
