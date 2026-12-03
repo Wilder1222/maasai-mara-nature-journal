@@ -1,6 +1,6 @@
 {
   "diorama": "/models/diorama.glb",
   "jeep": "/models/jeep.glb",
-  "animals": ["elephant"],
+  "animals": ["elephant", "giraffe", "lion", "rhino", "leopard", "zebra", "cheetah", "hippo", "buffalo", "wildebeest"],
   "scatter": "/models/scatter.glb"
 }

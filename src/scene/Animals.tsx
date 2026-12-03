@@ -194,7 +194,7 @@ function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; her
     instances.forEach(i => group.add(i.home))
     return () => { instances.forEach(i => { group.remove(i.home); i.mixer?.stopAllAction() }) }
   }, [group, instances])
-  useEffect(() => () => { if (src) instances.forEach(i => disposeObject(i.model)) }, [instances, src])
+  // Clones share geometry and materials with src; Animals disposes those once, on unmount.
 
   const start = (mood: Mood) => {
     const f = fsm.current
@@ -350,25 +350,31 @@ const albedoFor = () => {
   return Number.isFinite(k) && k > 0 ? k : ALBEDO
 }
 
+/** Stable empty herd, so an Animal without one does not rebuild its instances on every render. */
+const NO_HERD: Spot[] = []
+
 export function Animals({ diorama, animals }: { diorama: Diorama; animals: string[] }) {
   const [models, setModels] = useState<Partial<Record<SpeciesId, GLTF>>>({})
   useEffect(() => {
     let alive = true
     const albedo = albedoFor()
+    const loaded: GLTF[] = []
     for (const id of animals) {
       gltfLoader.loadAsync(asset(`models/animals/${id}.glb`)).then(g => {
+        loaded.push(g)
         // Clones share these materials, so this runs once per species.
         g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m?.color) m.color.multiplyScalar(albedo) })
         if (alive) setModels(m => ({ ...m, [id]: g }))
+        else disposeObject(g.scene)
       }).catch(() => {})
     }
-    return () => { alive = false }
+    return () => { alive = false; loaded.forEach(g => disposeObject(g.scene)) }
   }, [animals])
   return <>
     {SPECIES.map(sp => {
       const spot = diorama.pois.get(sp.id)
       if (!spot) return null
-      return <Animal key={sp.id + (models[sp.id] ? '-m' : '')} id={sp.id} spot={spot} herd={diorama.herds.get(sp.id) ?? []}
+      return <Animal key={sp.id + (models[sp.id] ? '-m' : '')} id={sp.id} spot={spot} herd={diorama.herds.get(sp.id) ?? NO_HERD}
         perch={diorama.perches.get(sp.id)} src={models[sp.id] ?? null} />
     })}
   </>
