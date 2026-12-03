@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { gltfLoader } from './runtime'
 import { asset } from '../asset'
-import { PLATE_TINT, plateTint, registerNightLights } from './look'
+import { registerNightLights } from './look'
 
 /**
  * public/models/manifest.json, version 2 (written by models/scripts/v2_export.py).
@@ -83,11 +83,6 @@ export async function loadBoard(m: Manifest, onProgress?: (k: number) => void) {
   root.name = 'board'
   attachPieces(root, gltfs.slice(0, plates.length))
   attachPieces(root, gltfs.slice(plates.length))
-  if (plateTint()) root.traverse(o => {
-    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
-    const t = (o as THREE.Mesh).isMesh && m?.color ? PLATE_TINT[/^MAT_plate_([a-z]+)/i.exec(m.name)?.[1]?.toLowerCase() ?? ''] : undefined
-    if (t) m!.color.setRGB(t[0], t[1], t[2])
-  })
   registerNightLights(root)
   const routePoints = path?.points?.map(p => new THREE.Vector3(p[0], p[1], p[2])) ?? null
   return { root, routePoints }

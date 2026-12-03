@@ -23,18 +23,8 @@ const TONE: Record<string, THREE.ToneMapping> = {
   aces: THREE.ACESFilmicToneMapping,
 }
 
-/**
- * Colour-map tint per plate (linear RGB on MAT_plate_<tile>), half of the step that would give each plate,
- * seen from above in the app, the mean colour of the top of its reference plate (refs 4.x): the Hyper3D
- * colour maps of some plates are lighter or redder than the art. Half, because the art and the app crop
- * do not show exactly the same things. ?debug&tint=off shows the untinted maps.
- */
-export const PLATE_TINT: Record<string, [number, number, number]> = {
-  leopard: [1.15, 1.2, 1.25], elephant: [1.06, 1.05, 0.93], lion: [0.81, 0.86, 0.84], rhino: [0.84, 0.81, 0.75],
-  buffalo: [0.81, 0.98, 1.03], giraffe: [1.22, 1.17, 1.22], zebra: [0.89, 0.9, 0.77], cheetah: [0.85, 0.84, 0.75],
-  wildebeest: [1.0, 1.01, 0.85], hippo: [0.88, 1.01, 1.08],
-}
-export const plateTint = () => !(debug && q.get('tint') === 'off')
+// The per-plate colour tints that matched each plate to its reference (refs 4.x) are baked into the plate
+// colour maps now (models/scripts/v2_seams.py TINT), together with the colour cross-fade across the seams.
 
 /**
  * Night lights baked into the props (mat_emissive_<prop> from models/scripts/v2_emissive.py: tent windows

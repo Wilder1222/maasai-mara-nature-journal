@@ -176,15 +176,19 @@ def export_plate(tile):
     root = _empty(sc, f'tile_{tile}')
     objs = [root]
     objs.append(_copy(sc, bpy.data.objects[f'plate_{tile}_top'], f'ground_{tile}', root))
-    objs.append(_copy(sc, bpy.data.objects[f'plate_{tile}_wall'], f'wall_{tile}', root))
-    for p in _points(tile):
+    # Plates inside the board (rhino, lion) have no wall left after v2_seams.trim_walls: their seams are closed.
+    wall = bpy.data.objects[f'plate_{tile}_wall']
+    if len(wall.data.polygons):
+        objs.append(_copy(sc, wall, f'wall_{tile}', root))
+    points = _points(tile)
+    for p in points:
         objs.append(_copy(sc, p, p.name, root))
     n = PLATES.index(tile) + 1
     name = f'plates/plate_{n:02d}'
     raw = _export(sc, _raw(name), objs)
     _clear(sc)
     r = pack(raw, os.path.join(OUT, name + '.glb'), TEX['plate'])
-    r.update(tile=tile, points=len(objs) - 3)
+    r.update(tile=tile, points=len(points))
     return r
 
 
