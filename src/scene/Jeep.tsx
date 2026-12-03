@@ -10,6 +10,7 @@ import { asset } from '../asset'
 
 const smoother = (x: number) => x * x * x * (x * (x * 6 - 15) + 10)
 const UP = new THREE.Vector3(0, 1, 0)
+const ORIGIN = new THREE.Vector3()
 
 function useJeepModel(fromScene: THREE.Object3D | null) {
   const [model, setModel] = useState<THREE.Object3D | null>(null)
@@ -98,7 +99,8 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
     route.tangent(st.s, tmp.f).multiplyScalar(st.moving ? dir : 1)
     if (st.moving) st.forward.copy(tmp.f)
     g.position.copy(st.position)
-    tmp.m.lookAt(tmp.p.set(0, 0, 0), tmp.p.copy(st.forward).negate(), UP)
+    // Matrix4.lookAt points +Z from target to eye: eye = forward, target = origin puts the nose (+Z) on forward.
+    tmp.m.lookAt(tmp.p.copy(st.forward), ORIGIN, UP)
     tmp.q.setFromRotationMatrix(tmp.m)
     g.quaternion.slerp(tmp.q, 1 - Math.exp(-dt * 8))
     const moved = st.s - tmp.lastS
@@ -116,7 +118,7 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
   })
 
   const lights = period === 'night' || period === 'dusk'
-  return <group ref={group}>
+  return <group ref={group} name="jeep_root">
     <group ref={body}>
       {model ? <primitive object={model} /> : <mesh position-y={0.18} castShadow><capsuleGeometry args={[0.13, 0.36, 6, 12]} /><meshStandardMaterial color="#a89b67" /></mesh>}
     </group>

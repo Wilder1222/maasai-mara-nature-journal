@@ -286,6 +286,18 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
         })
         return out
       },
+      /** Jeep heading: angle (deg) between the model's nose (+Z) and its direction of travel along the road. */
+      jeep() {
+        let root: THREE.Object3D = diorama.root
+        while (root.parent) root = root.parent
+        const g = root.getObjectByName('jeep_root')
+        if (!g) return null
+        const nose = new THREE.Vector3(0, 0, 1).applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize()
+        const st = jeepState
+        const road = data.route.tangent(st.s, new THREE.Vector3()).multiplyScalar(Math.sign(st.to - st.from) || 1).setY(0).normalize()
+        const r = (v: THREE.Vector3) => [+v.x.toFixed(2), +v.z.toFixed(2)]
+        return { s: +st.s.toFixed(2), moving: st.moving, nose: r(nose), travel: r(road), angle: Math.round(THREE.MathUtils.radToDeg(nose.angleTo(road))) }
+      },
       /** Same as tapping the animal. */
       tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
       /** Screen position of an animal's main spot. */
