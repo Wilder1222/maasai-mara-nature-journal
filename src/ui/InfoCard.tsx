@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Award, CloudRain, Droplets, Flame, Hand, Play, Route as RouteIcon, Scissors, Sprout, TreePine, X } from 'lucide-react'
-import { IUCN_COLOR, IUCN_LABEL, RESERVE, SPECIES_BY_ID, type SpeciesId } from '../data/species'
+import { Award, BookOpen, CloudRain, Droplets, ExternalLink, Flame, Hand, MapPin, Play, Route as RouteIcon, Scissors, Sprout, TreePine, X } from 'lucide-react'
+import { IUCN_COLOR, IUCN_LABEL, iucnUrl, RESERVE, SPECIES_BY_ID, type Iucn, type SpeciesId, type SpeciesRef } from '../data/species'
 import { ROUTE_ORDER, TILE_BY_ID, type TileId } from '../data/tiles'
 import { useGame, type EcoTopic } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -26,8 +26,11 @@ function SpeciesCard({ id }: { id: SpeciesId }) {
   const stamped = useGame(st => !!st.stamps[id])
   const [play, setPlay] = useState(false)
   useEffect(() => setPlay(false), [id])
+  const at = useGame(st => st.at)
+  const travelTo = useGame(st => st.travelTo)
+  const stop = ROUTE_ORDER.indexOf(id) + 1
   return <div>
-    <div className="relative aspect-[16/9] rounded-t-[18px] overflow-hidden bg-[#e9dfcf]">
+    <div className="relative aspect-[21/9] rounded-t-[18px] overflow-hidden bg-[#e9dfcf]">
       {play
         ? <video key={s.video} src={s.video} poster={s.poster} className="w-full h-full object-cover" autoPlay muted playsInline controls loop />
         : <button className="group w-full h-full" onClick={() => { sfx.click(); setPlay(true) }} aria-label={`播放${s.name}实拍短片`}>
@@ -38,36 +41,70 @@ function SpeciesCard({ id }: { id: SpeciesId }) {
           <span className="absolute left-3 bottom-2 text-[11px] text-paper drop-shadow">实拍 · {s.location}</span>
         </button>}
     </div>
-    <div className="p-4 pt-3">
-      <div className="flex items-start gap-3">
+    <div className="px-4 pt-2.5 pb-3">
+      <div className="flex items-start gap-2 pr-1">
         <div className="flex-1 min-w-0">
-          <h2 className="text-[19px] font-bold leading-tight">{s.name}</h2>
-          <div className="font-latin italic text-[13px] text-ink-soft">{s.latin}</div>
+          <h2 className="text-[18px] font-bold leading-tight">{s.name}
+            <span className={`chip align-middle ml-2 !py-0.5 !px-2 text-[11px] ${stamped ? 'bg-olive-deep text-paper' : 'bg-ink/5 text-ink-soft'}`}><Award size={11} />{stamped ? '已盖章' : '未盖章'}</span>
+          </h2>
+          <div className="text-[12px] text-ink-soft truncate"><i className="font-latin">{s.latin}</i> · {s.english}</div>
         </div>
-        <span className="chip text-paper !py-1 !px-2.5 shrink-0" style={{ background: IUCN_COLOR[s.iucn] }} title="IUCN 红色名录等级">{IUCN_LABEL[s.iucn]} {s.iucn}</span>
       </div>
-      <div className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
-        <span className="chip !py-1 bg-olive/12 text-olive-deep">{s.temper}</span>
-        {s.bigFive && <span className="chip !py-1 bg-clay/15 text-clay-deep">非洲五霸</span>}
-        <span className="chip !py-1 bg-ink/5 text-ink-soft">栖息地 · {s.habitat}</span>
+      <IucnScale iucn={s.iucn} latin={s.latin} />
+      <div className="mt-2 flex flex-wrap gap-1 text-[11.5px]">
+        <span className="chip !py-0.5 !px-2 bg-olive/12 text-olive-deep">{s.temper}</span>
+        {s.bigFive && <span className="chip !py-0.5 !px-2 bg-clay/15 text-clay-deep">非洲五霸</span>}
+        {at === id
+          ? <span className="chip !py-0.5 !px-2 bg-ink/5 text-ink-soft"><MapPin size={11} />第 {stop} 站 · {s.habitat}</span>
+          : <button className="chip !py-0.5 !px-2 bg-olive-deep text-paper" title="坐吉普车去它的板块" onClick={() => { sfx.unlock(); travelTo(id) }}><MapPin size={11} />坐车前往 · 第 {stop} 站 {s.habitat}</button>}
       </div>
-      <dl className="mt-3 grid grid-cols-2 gap-2">
-        {s.stats.map(st => <div key={st.label} className="rounded-xl bg-ivory/80 px-3 py-2">
-          <dt className="text-[11px] text-ink-soft">{st.label}</dt>
-          <dd className="text-[13px] font-semibold leading-snug">{st.value}</dd>
-        </div>)}
+      <dl className="mt-2 grid grid-cols-2 gap-1.5">
+        {s.stats.map(st => <Fact key={st.label} label={st.label} value={st.value} />)}
       </dl>
-      <div className="perforated mt-3 pt-3 text-[13px] leading-relaxed">
-        <div className="font-bold text-clay-deep mb-1">科普彩蛋 · {s.effect}</div>
-        {s.egg}
+      <div className="mt-2 grid gap-1 text-[12px] leading-snug">
+        <div className="flex gap-2"><span className="shrink-0 font-semibold text-olive-deep">轻点 1 次</span><span>{s.calm}</span></div>
+        <div className="flex gap-2"><span className="shrink-0 font-semibold text-clay-deep">连点 3 次</span><span>{s.angry}</span></div>
       </div>
-      <div className="mt-3 flex items-center justify-between gap-2 text-[12px] text-ink-soft">
-        <span>轻点 1 次温和回应，连点 3 次看它的脾气。</span>
-        <span className={`chip !py-1 shrink-0 ${stamped ? 'bg-olive-deep text-paper' : 'bg-ink/5'}`}><Award size={13} />{stamped ? '已盖章' : '未盖章'}</span>
+      <div className="perforated mt-2.5 pt-2.5 text-[12.5px] leading-relaxed">
+        <span className="font-bold text-clay-deep">科普彩蛋 · {s.effect}　</span>{s.egg}
       </div>
+      <Refs refs={[...s.refs, { label: 'IUCN', hint: 'IUCN 红色名录评估', url: iucnUrl(s.latin) }]} />
       <div className="mt-2 text-[10.5px] text-ink-soft/80 leading-snug">
-        影像：{s.credit} · <a className="underline" href={s.source} target="_blank" rel="noreferrer">Wikimedia Commons</a> · <a className="underline" href={s.licenseUrl} target="_blank" rel="noreferrer">{s.license}</a>
+        影像：{s.credit} · {s.location} · <a className="underline" href={s.source} target="_blank" rel="noopener noreferrer">Wikimedia Commons</a> · <a className="underline" href={s.licenseUrl} target="_blank" rel="noopener noreferrer">{s.license}</a>
       </div>
+    </div>
+  </div>
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-lg bg-ivory/80 px-2.5 py-1.5">
+    <dt className="text-[10.5px] text-ink-soft leading-tight">{label}</dt>
+    <dd className="text-[12.5px] font-semibold leading-snug">{value}</dd>
+  </div>
+}
+
+const IUCN_ORDER: Iucn[] = ['CR', 'EN', 'VU', 'NT', 'LC']
+
+// Five-step red-list scale with the species' category raised and labelled.
+function IucnScale({ iucn, latin }: { iucn: Iucn; latin: string }) {
+  return <a className="mt-2 flex items-center gap-2 group" href={iucnUrl(latin)} target="_blank" rel="noopener noreferrer" title="在 IUCN 红色名录查看评估">
+    <span className="text-[10.5px] text-ink-soft shrink-0">IUCN 红色名录</span>
+    <span className="flex-1 grid grid-cols-5 gap-0.5">
+      {IUCN_ORDER.map(k => <span key={k} className={`h-5 rounded grid place-items-center text-[10.5px] font-semibold transition-opacity ${k === iucn ? 'text-paper' : 'text-paper/90 opacity-35 group-hover:opacity-50'}`} style={{ background: IUCN_COLOR[k] }}>
+        {k === iucn ? `${IUCN_LABEL[k]} ${k}` : k}
+      </span>)}
+    </span>
+  </a>
+}
+
+function Refs({ refs }: { refs: SpeciesRef[] }) {
+  return <div className="mt-2.5">
+    <div className="text-[10.5px] text-ink-soft mb-1 flex items-center gap-1"><BookOpen size={11} />百科延伸阅读</div>
+    <div className="flex flex-wrap gap-1">
+      {refs.map(r => <a key={r.label} href={r.url} target="_blank" rel="noopener noreferrer" title={r.hint}
+        className="chip !py-1 !px-2 text-[11.5px] bg-ink/5 text-ink hover:bg-olive/15 hover:text-olive-deep transition-colors">
+        {r.label}<ExternalLink size={11} className="opacity-60" />
+      </a>)}
     </div>
   </div>
 }
@@ -75,11 +112,13 @@ function SpeciesCard({ id }: { id: SpeciesId }) {
 function TileCard({ id }: { id: TileId }) {
   const t = TILE_BY_ID[id]
   const travelTo = useGame(s => s.travelTo)
+  const open = useGame(s => s.openCard)
   const next = ROUTE_ORDER[(ROUTE_ORDER.indexOf(id) + 1) % ROUTE_ORDER.length]
   return <div className="p-5">
     <img src={t.art} alt="" className="w-full aspect-[16/9] object-cover rounded-xl" />
     <h2 className="mt-3 text-[19px] font-bold">{t.name}</h2>
     <p className="mt-1 text-[14px] leading-relaxed text-ink-soft">{t.desc}</p>
+    {t.species && <button className="mt-2 text-[13px] font-semibold text-olive-deep underline" onClick={() => { sfx.click(); open({ type: 'species', id: t.species! }) }}>查看这里的明星 · {SPECIES_BY_ID[t.species].name}</button>}
     <button className="btn mt-4" onClick={() => { sfx.unlock(); travelTo(next) }}>出发 · 前往{TILE_BY_ID[next].short}</button>
   </div>
 }
@@ -122,6 +161,7 @@ function ReserveCard() {
       </div>)}
     </dl>
     <p className="perforated mt-3 pt-3 text-[13px] leading-relaxed">{RESERVE.meaning}{RESERVE.migration}</p>
+    <Refs refs={RESERVE.refs} />
     <button className="btn mt-4" onClick={() => { sfx.unlock(); travelTo('hippo') }}>坐上吉普车，开始巡游</button>
   </div>
 }
