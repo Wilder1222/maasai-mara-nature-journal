@@ -7,7 +7,7 @@ import { batchStatics, type BatchReport } from './batch'
 import { createWaveField, type WaveField } from './gpu/waves'
 import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, type SwayKind } from './gpu/materials'
 import { postTarget, renderGate } from './PostFX'
-import { gltfLoader, animalTaps, animalWhere, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
+import { afterFirstScreen, gltfLoader, animalTaps, animalWhere, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
 import { loadBoard, loadManifest, loadMore, type Manifest } from './board'
 import { Terrain, tilePieces } from './terrain'
@@ -76,7 +76,10 @@ export function useWorld() {
       setStatus('loading', '准备着色器…')
       const base: WorldData = { diorama, route, scatter: null, waves, batches, manifest, stage: 1, terrain }
       setData(base)
-      // Stage 2, in the background: the other props (their hazards join the game), then the grass.
+      // Stage 2, in the background once the first screen is up: the other props (their hazards join the game),
+      // then the grass.
+      await afterFirstScreen()
+      if (!alive) return
       const more = split ? await loadMore(diorama.root, manifest.props ?? []).catch(() => []) : []
       if (!alive) return
       if (more.length) {

@@ -1,10 +1,23 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { useGame } from '../store/game'
 
 // Loaders accept the compressed glTF the asset pipeline produces (Meshopt geometry, WebP textures).
 // No Draco: its decoder would have to ship as separate files, and no asset uses it.
 export const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+
+/**
+ * Resolves once the first screen is up (the loading veil has lifted) and the browser has an idle moment.
+ * Background loads wait for it, so they do not share the network with the first screen (plan 3.1).
+ */
+export function afterFirstScreen(): Promise<void> {
+  return new Promise(resolve => {
+    const idle = () => { if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 1500 }); else setTimeout(resolve, 200) }
+    if (useGame.getState().status === 'ready') { idle(); return }
+    const off = useGame.subscribe(s => { if (s.status === 'ready') { off(); idle() } })
+  })
+}
 
 // Mutable per-frame state shared by the jeep, the trail and the camera rig.
 // It lives outside React so the 60 fps loop never triggers re-renders.

@@ -6,7 +6,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { SPECIES, SPECIES_BY_ID, type SpeciesId } from '../data/species'
 import type { Diorama, Spot } from './parse'
-import { animalTaps, animalWhere, disposeObject, gltfLoader, spawnEffect } from './runtime'
+import { afterFirstScreen, animalTaps, animalWhere, disposeObject, gltfLoader, spawnEffect } from './runtime'
 import type { Terrain } from './terrain'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -486,10 +486,10 @@ export function Animals({ diorama, animals, terrain }: { diorama: Diorama; anima
       if (alive) setModels(m => ({ ...m, [id]: g }))
       else disposeObject(g.scene)
     }).catch(() => {})
-    // First screen: the first three stops of the road; the rest follows in the background.
+    // First screen: the first three stops of the road; the rest follows in road order once the first screen is up.
     const rank = (id: string) => { const i = ROUTE_ORDER.indexOf(id as TileId); return i < 0 ? 99 : i }
     const order = [...animals].sort((a, b) => rank(a) - rank(b))
-    Promise.all(order.slice(0, 3).map(load)).then(() => { if (alive) order.slice(3).forEach(load) })
+    Promise.all(order.slice(0, 3).map(load)).then(afterFirstScreen).then(() => { if (alive) order.slice(3).forEach(load) })
     return () => { alive = false; loaded.forEach(g => disposeObject(g.scene)) }
   }, [animals])
   return <>

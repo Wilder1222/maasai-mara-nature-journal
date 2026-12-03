@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { HazardNode } from './parse'
-import { spawnEffect } from './runtime'
+import { afterFirstScreen, spawnEffect } from './runtime'
 import { repairModel } from './board'
 import { useGame } from '../store/game'
 import { FlameCard } from './Flames'
@@ -242,7 +242,12 @@ export function Hazards({ list, stump: stumpUrl }: { list: HazardNode[]; stump?:
   const state = useGame(s => s.hazards)
   const trap = useGame(s => s.trap)
   const [stump, setStump] = useState<THREE.Object3D | null>(null)
-  useEffect(() => { let alive = true; repairModel(stumpUrl).then(m => { if (alive) setStump(m) }); return () => { alive = false } }, [stumpUrl])
+  // Only needed once a tree falls, so it waits for the first screen.
+  useEffect(() => {
+    let alive = true
+    afterFirstScreen().then(() => (alive ? repairModel(stumpUrl) : null)).then(m => { if (alive) setStump(m) })
+    return () => { alive = false }
+  }, [stumpUrl])
   return <>
     {list.map(h => {
       const damaged = !!state[h.name]?.damaged
