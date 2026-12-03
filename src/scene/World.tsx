@@ -11,6 +11,7 @@ import { afterFirstScreen, gltfLoader, animalTaps, animalWhere, jeepState, PRIOR
 import { Hazards } from './Hazards'
 import { loadBoard, loadManifest, loadMore, type Manifest } from './board'
 import { Terrain, tilePieces } from './terrain'
+import { loadGrass } from './grass'
 import { useGame } from '../store/game'
 import { asset } from '../asset'
 import { sfx } from '../audio/sound'
@@ -21,6 +22,8 @@ export interface WorldData {
   route: Route
   /** Grass, flowers, reeds and bushes (instanced), or null when scatter.glb is missing. */
   scatter: THREE.Group | null
+  /** Shell-grass carpets on the meadow plates, a child of the board (stage 2; hidden until compiled). */
+  grass: THREE.Group | null
   /** FFT ripples shared by every water sheet. */
   waves: WaveField
   batches: BatchReport
@@ -32,7 +35,7 @@ export interface WorldData {
 }
 
 /** A/B switch for the optimisations: ?sc=off turns all off, ?sc=-leaf,-batch turns single ones off. */
-function componentOn(name: 'water' | 'leaf' | 'ground' | 'sway' | 'batch') {
+function componentOn(name: 'water' | 'leaf' | 'ground' | 'sway' | 'batch' | 'grass') {
   const v = new URLSearchParams(location.search).get('sc')
   if (!v) return true
   if (v === 'off') return false
@@ -74,7 +77,7 @@ export function useWorld() {
       applyShaderComponents(diorama.root, waves)
       useGame.getState().registerHazards(diorama.hazards.map(h => ({ name: h.name, kind: h.kind, tile: h.tile, damaged: false })))
       setStatus('loading', '准备着色器…')
-      const base: WorldData = { diorama, route, scatter: null, waves, batches, manifest, stage: 1, terrain }
+      const base: WorldData = { diorama, route, scatter: null, grass: null, waves, batches, manifest, stage: 1, terrain }
       setData(base)
       // Stage 2, in the background once the first screen is up: the other props (their hazards join the game),
       // then the grass.
@@ -90,8 +93,14 @@ export function useWorld() {
         applyShaderComponents(diorama.root, waves)
         useGame.getState().registerHazards(diorama.hazards.map(h => ({ name: h.name, kind: h.kind, tile: h.tile, damaged: false })))
       }
-      const scatter = await loadScatter()
-      if (alive) setData({ ...base, scatter, stage: 2 })
+      const [scatter, grass] = await Promise.all([
+        loadScatter(),
+        componentOn('grass') ? loadGrass(diorama.root, manifest.plates ?? []).catch(() => null) : Promise.resolve(null),
+      ])
+      if (!alive) return
+      // In the board's own space (loadGrass builds it there), hidden until the stage 2 compile is done.
+      if (grass) diorama.root.add(grass)
+      setData({ ...base, scatter, grass, stage: 2 })
     })().catch(err => {
       if (alive) setStatus('missing', String(err?.message ?? err))
     })
@@ -284,10 +293,12 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       })
     return () => { alive = false }
   }, [gl, scene, get])
-  // Stage 2 pieces: compile their pipelines in the background instead of on first sight.
+  // Stage 2 pieces: compile their pipelines in the background instead of on first sight; the grass shows after.
   useEffect(() => {
-    if (data.stage === 2) precompile(gl, scene, get().camera).catch(() => {})
-  }, [data.stage, gl, scene, get])
+    if (data.stage !== 2) return
+    const grass = data.grass
+    precompile(gl, scene, get().camera).catch(() => {}).finally(() => { if (grass) grass.visible = true })
+  }, [data.stage, data.grass, gl, scene, get])
   useFrame((_, dt) => {
     const w = warm.current
     if (!w) return

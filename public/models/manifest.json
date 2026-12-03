@@ -7,19 +7,23 @@
   },
   {
    "tile": "leopard",
-   "url": "/models/plates/plate_02.glb"
+   "url": "/models/plates/plate_02.glb",
+   "grass": "/models/plates/grass_02.webp"
   },
   {
    "tile": "giraffe",
-   "url": "/models/plates/plate_03.glb"
+   "url": "/models/plates/plate_03.glb",
+   "grass": "/models/plates/grass_03.webp"
   },
   {
    "tile": "elephant",
-   "url": "/models/plates/plate_04.glb"
+   "url": "/models/plates/plate_04.glb",
+   "grass": "/models/plates/grass_04.webp"
   },
   {
    "tile": "lion",
-   "url": "/models/plates/plate_05.glb"
+   "url": "/models/plates/plate_05.glb",
+   "grass": "/models/plates/grass_05.webp"
   },
   {
    "tile": "rhino",
@@ -31,7 +35,8 @@
   },
   {
    "tile": "zebra",
-   "url": "/models/plates/plate_08.glb"
+   "url": "/models/plates/plate_08.glb",
+   "grass": "/models/plates/grass_08.webp"
   },
   {
    "tile": "cheetah",

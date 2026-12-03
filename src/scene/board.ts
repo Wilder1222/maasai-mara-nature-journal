@@ -11,7 +11,8 @@ import { registerNightLights } from './look'
  */
 export interface Manifest {
   version?: number
-  plates?: { tile: string; url: string }[]
+  /** grass: the plate's shell-grass mask (models/scripts/v2_grass.py), if it has a meadow. */
+  plates?: { tile: string; url: string; grass?: string }[]
   board?: string[]
   jeep?: string
   road_path?: string

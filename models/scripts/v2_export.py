@@ -350,7 +350,11 @@ def write_manifest():
     """Loading order for the app: first screen (plates, road, water, camp, jeep), then props, animals, scatter."""
     m = {
         'version': 2,
-        'plates': [{'tile': t, 'url': f'/models/plates/plate_{i + 1:02d}.glb'} for i, t in enumerate(PLATES)],
+        # grass: the shell-grass mask of a meadow plate (v2_grass.py writes it next to the plate).
+        'plates': [dict({'tile': t, 'url': f'/models/plates/plate_{i + 1:02d}.glb'},
+                        **({'grass': f'/models/plates/grass_{i + 1:02d}.webp'}
+                           if os.path.exists(os.path.join(OUT, 'plates', f'grass_{i + 1:02d}.webp')) else {}))
+                   for i, t in enumerate(PLATES)],
         # Trees are on the first screen (most of the board's look, and the felling hazard).
         'board': ['/models/road_and_water.glb', '/models/props/camp.glb', '/models/props/flora.glb'],
         'jeep': '/models/jeep.glb',
