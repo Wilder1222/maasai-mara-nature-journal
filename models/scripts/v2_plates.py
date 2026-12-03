@@ -327,15 +327,20 @@ GRID = 0.04  # world metres per height-grid cell
 #   strip: cut the big objects (prop slots) out of the source before baking, so the bake sees the ground
 BUILD = {
     'leopard': dict(ex=3.0, obj_w=0.30, obj_thr=0.045, outer_blend=True, water=False, strip=True),
-    'elephant': dict(ex=1.0, obj_w=0.36, obj_thr=0.040, outer_blend=True, water=True, strip=True),
-    'lion': dict(ex=1.0, obj_w=0.80, obj_thr=0.120, outer_blend=True, water=False, strip=True),
+    # elephant: its grass is darker than the beach sand (not a shadow to refill), and grass grew under the trees
+    'elephant': dict(ex=1.0, obj_w=0.36, obj_thr=0.040, outer_blend=True, water=True, strip=True,
+                     tex_dark=0.0, tex_guide='raw'),
+    'lion': dict(ex=1.0, obj_w=0.80, obj_thr=0.120, outer_blend=True, water=False, strip=True,
+                 despike=7, dome=0.75, flat=[(1.8, 1.5, 0.6), (2.05, 0.6, 0.35), (2.3, 1.0, 0.3)]),
     'rhino': dict(ex=1.0, obj_w=0.26, obj_thr=0.030, outer_blend=True, water=False, strip=True),
     'buffalo': dict(ex=1.0, obj_w=0.10, obj_thr=0.030, outer_blend=True, water=False, strip=False),
     'giraffe': dict(ex=1.0, obj_w=0.45, obj_thr=0.050, outer_blend=True, water=False, strip=True),
-    'zebra': dict(ex=0.65, obj_w=0.10, obj_thr=0.030, outer_blend=False, water=True, strip=False),
+    'zebra': dict(ex=0.65, obj_w=0.10, obj_thr=0.030, outer_blend=False, water=True, strip=False,
+                  water_sat=0.15, water_blue=0.05),
     'cheetah': dict(ex=1.0, obj_w=0.36, obj_thr=0.040, outer_blend=True, water=False, strip=True),
     'wildebeest': dict(ex=1.0, obj_w=0.10, obj_thr=0.020, outer_blend=True, water=False, strip=False),
-    'hippo': dict(ex=1.0, obj_w=0.70, obj_thr=0.040, outer_blend=False, water=True, strip=True),
+    'hippo': dict(ex=1.0, obj_w=0.70, obj_thr=0.040, outer_blend=False, water=True, strip=True,
+                  water_sat=0.15, water_blue=0.05),
 }
 
 
@@ -370,6 +375,44 @@ def offset_poly(poly, d):
     n /= np.linalg.norm(n, axis=1, keepdims=True)
     cos = np.clip((n * n1).sum(1), 0.5, 1.0)
     return p + n * (d / cos)[:, None]
+
+
+def _seg_x(a, b, c, d):
+    """Intersection point of segments ab and cd (2D) or None."""
+    r = b - a; s = d - c
+    den = r[0] * s[1] - r[1] * s[0]
+    if abs(den) < 1e-12:
+        return None
+    t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den
+    u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den
+    if 0 <= t <= 1 and 0 <= u <= 1:
+        return a + r * t
+    return None
+
+
+def clean_ring(poly, max_loop=40):
+    """Cut out the small self-intersection loops an inward offset makes at tight concave corners."""
+    p = [np.asarray(q, dtype=np.float64) for q in poly]
+    for _ in range(200):  # bounded: each pass removes one loop
+        n = len(p)
+        found = None
+        for i in range(n):
+            a, b = p[i], p[(i + 1) % n]
+            for k in range(2, min(max_loop, n - 1)):
+                j = (i + k) % n
+                c, d = p[j], p[(j + 1) % n]
+                x = _seg_x(a, b, c, d)
+                if x is not None:
+                    found = (i, k, x)
+                    break
+            if found:
+                break
+        if not found:
+            break
+        i, k, x = found
+        keep = [p[(i + m) % n] for m in range(k + 1, n + 1)]  # from j+1 around to i
+        p = keep + [x]
+    return np.array(p)
 
 
 def resample_closed(poly, step):
@@ -553,12 +596,38 @@ def components(mask):
     return comps, lab
 
 
-def is_water(col):
+def is_water(col, sat_min=0.22, blue_min=0.08):
     r, g, b = col[..., 0], col[..., 1], col[..., 2]
     mx = np.maximum(np.maximum(r, g), b); mn = np.minimum(np.minimum(r, g), b)
     sat = (mx - mn) / np.maximum(mx, 1e-6)
     # blue-green water: blue and green both clearly above red
-    return (b > r + 0.08) & (g > r + 0.04) & (sat > 0.22) & (mx > 0.25)
+    return (b > r + blue_min) & (g > r + 0.04) & (sat > sat_min) & (mx > 0.25)
+
+
+def sliding_median(a, k):
+    """k x k median filter (edge padded)."""
+    h = k // 2
+    b = np.pad(a, ((h, k - 1 - h), (h, k - 1 - h)), mode='edge')
+    return np.median(np.lib.stride_tricks.sliding_window_view(b, (k, k)), axis=(-2, -1))
+
+
+def depth_in(mask, n):
+    """Approximate distance (in cells, capped at n) of each mask cell from the mask border."""
+    d = np.zeros(mask.shape)
+    m = mask.copy()
+    for _ in range(n):
+        m = erode(m, 1)
+        if not m.any():
+            break
+        d += m
+    return d
+
+
+def grow(mask, n):
+    m = mask.copy()
+    for _ in range(n):
+        g = m.copy(); g[1:] |= m[:-1]; g[:-1] |= m[1:]; g[:, 1:] |= m[:, :-1]; g[:, :-1] |= m[:, 1:]; m = g
+    return m
 
 
 def process_grid(pid, hg, fit):
@@ -571,18 +640,43 @@ def process_grid(pid, hg, fit):
     ins = inside(pts, poly).reshape(G.shape)
     raw = fill_nearest(G, hit)
     s, ex = fit['s'], cfg['ex']
-    # fused objects: grey opening removes bumps narrower than the window
-    w = max(3, int(round(cfg['obj_w'] * s / GRID)))
-    opened = sliding(sliding(raw, w, np.min), w, np.max)
-    thr = cfg['obj_thr'] * s * ex
-    obj = (raw - opened) > thr
+    # thin twigs and dead bushes sample as random spikes on the 4 cm grid: clip them to the local median
+    if cfg.get('despike'):
+        med = sliding_median(raw, cfg['despike'])
+        raw = np.where(raw - med > cfg.get('spike_h', 0.06), med, raw)
+    # fused objects: grey opening removes bumps narrower than the window (first pass also gives the ground
+    # estimate; extra passes with a smaller window and threshold catch bushes without flagging the terrain)
+    obj = np.zeros(raw.shape, dtype=bool)
+    opened = None
+    for ow, othr in cfg.get('obj_passes', [(cfg['obj_w'], cfg['obj_thr'])]):
+        w = max(3, int(round(ow * s / GRID)))
+        op = sliding(sliding(raw, w, np.min), w, np.max)
+        obj |= (raw - op) > othr * s * ex
+        if opened is None:
+            opened = op
     # grow the mask a little to take each object's skirt
-    for _ in range(2):
-        g = obj.copy(); g[1:] |= obj[:-1]; g[:-1] |= obj[1:]; g[:, 1:] |= obj[:, :-1]; g[:, :-1] |= obj[:, 1:]; obj = g
+    obj = grow(obj, 2)
+    # objects worth keeping in the plate itself (e.g. a good boulder): drop their component from the mask
+    if cfg.get('keep'):
+        _c, lab_o = components(obj)
+        for kx, ky in cfg['keep']:
+            i = int(round((kx - xs[0]) / GRID)); j = int(round((ky - ys[0]) / GRID))
+            if 0 <= j < G.shape[0] and 0 <= i < G.shape[1] and lab_o[j, i]:
+                obj[lab_o == lab_o[j, i]] = False
+    # circles (world x, y, r) to flatten without making a prop slot (bushes left as a texture on the ground)
+    flat = np.zeros(raw.shape, dtype=bool)
+    for fx, fy, fr in cfg.get('flat', []):
+        flat |= (gx - fx) ** 2 + (gy - fy) ** 2 < fr * fr
+    obj |= flat
     ground = blur(opened, 2.0)
-    Gc = np.where(obj, ground, raw)
+    # under the objects: continue the surrounding terrain smoothly (propagate, then Laplace-smooth the hole)
+    Gc = fill_nearest(raw, ~obj)
+    for _ in range(300):
+        nb = (np.roll(Gc, 1, 0) + np.roll(Gc, -1, 0) + np.roll(Gc, 1, 1) + np.roll(Gc, -1, 1)) / 4
+        Gc = np.where(obj, nb, raw)
+    Gc = np.where(obj, np.minimum(Gc, np.maximum(ground, raw.min())), raw) if cfg.get('fill_low') else Gc
     # props: one slot per large object blob inside the piece; only these get cut out of the source
-    comps, lab = components(obj & ins)
+    comps, lab = components(obj & ins & ~flat)
     slots = []
     big = np.zeros(obj.size, dtype=bool)
     for cells in comps:
@@ -595,11 +689,24 @@ def process_grid(pid, hg, fit):
                       'height': round(hgt, 3), 'z': float(ground.ravel()[cells].mean()),
                       'rx': float(np.ptp(xs[ii]) / 2 + GRID), 'ry': float(np.ptp(ys[jj]) / 2 + GRID)})
     big = big.reshape(obj.shape)
+    # the Laplace fill under a wide object rises towards its rocky skirt (a dome): pull each big hole down
+    # towards the ground level of a ring around it, more towards its middle
+    if cfg.get('dome') and big.any():
+        _c, lab_b = components(big)
+        dep = blur(depth_in(big, 15), 3.0)
+        for cid in range(1, lab_b.max() + 1):
+            comp = lab_b == cid
+            ring = grow(comp, 10) & ~obj
+            if not ring.any():
+                continue
+            L = float(np.percentile(raw[ring], 40))
+            f = cfg['dome'] * smoothstep(dep / 15.0)
+            Gc = np.where(comp & (Gc > L), L + (Gc - L) * (1 - f), Gc)
     # water: blue-green colour, not under an object
     water = np.zeros_like(ins)
     wl = None
     if cfg['water']:
-        water = is_water(col) & hit & ins & ~obj
+        water = is_water(col, cfg.get('water_sat', 0.22), cfg.get('water_blue', 0.08)) & hit & ins & ~obj
         # keep sizeable bodies only
         comps_w, _ = components(water)
         keep = np.zeros(water.size, dtype=bool)
@@ -620,6 +727,12 @@ def process_grid(pid, hg, fit):
         wgt = np.minimum(wgt, smoothstep(d_out / 0.35))
     Gf = SURFACE_Z + (Gc - SURFACE_Z) * wgt
     Gf = np.maximum(Gf, 0.2)
+    # where water reaches the outer board edge, a thin rim at the water line keeps it in its basin
+    if wl is not None and not cfg['outer_blend']:
+        d_out = seg_dist(pts, poly, outer).reshape(G.shape)
+        near = blur(water.astype(np.float64), 3.0) > 0.02
+        rim = near & (d_out < 0.16)
+        Gf = np.where(rim, np.maximum(Gf, wl + 0.015), Gf)
     hg.update(Gf=Gf, Gc=Gc, raw=raw, obj=obj, big=big, ins=ins, water=water, wl=wl, slots=slots,
               blend_dev=float(np.abs(Gf - Gc)[ins].max()))
     return hg
@@ -652,7 +765,7 @@ def top_mesh(pid, hg, tris=11000, step=0.05):
     """Constrained Delaunay top surface on the height grid, decimated to `tris` with the rim locked."""
     from mathutils.geometry import delaunay_2d_cdt
     poly = outline_of(pid)
-    ring = resample_closed(offset_poly(poly, TOP_INSET), step)
+    ring = resample_closed(clean_ring(offset_poly(poly, TOP_INSET)), step)
     xs, ys = hg['xs'], hg['ys']
     gx, gy = np.meshgrid(xs, ys)
     pts = np.stack([gx.ravel(), gy.ravel()], 1)
@@ -796,7 +909,252 @@ def inpaint_image(img, key_rgb=(1, 0, 1)):
     return n_miss
 
 
+def _gauss_img(a, sigma):
+    """Separable Gaussian blur of an (H, W, C) array, via FFT-free box approximation (3 box passes)."""
+    r = max(1, int(round(sigma)))
+    out = a
+    for _ in range(3):
+        for axis in (0, 1):
+            pad = [(0, 0)] * out.ndim
+            pad[axis] = (r + 1, r)
+            c = np.cumsum(np.pad(out, pad, mode='edge'), axis=axis)
+            hi = np.take(c, np.arange(2 * r + 1, c.shape[axis]), axis=axis)
+            lo = np.take(c, np.arange(0, c.shape[axis] - 2 * r - 1), axis=axis)
+            out = (hi - lo) / (2 * r + 1)
+    return out
+
+
+def texel_mask(pid, hg, key, size):
+    """Bool (size, size) texel mask for a world-grid mask hg[key], through the planar UV box."""
+    u0, v0, box = uv_box(pid)
+    c = (np.arange(size) + 0.5) / size * box
+    X = u0 + c[None, :]
+    Y = v0 + c[:, None]
+    ii = np.clip(np.rint((X - hg['xs'][0]) / GRID).astype(np.int64), 0, len(hg['xs']) - 1)
+    jj = np.clip(np.rint((Y - hg['ys'][0]) / GRID).astype(np.int64), 0, len(hg['ys']) - 1)
+    ii = np.broadcast_to(ii, (size, size)); jj = np.broadcast_to(jj, (size, size))
+    return hg[key][jj, ii]
+
+
+LUMW = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+
+
+def _down(a, k):
+    """Mean-pool an (H, W[, C]) array by k (H and W divisible by k)."""
+    H, W = a.shape[:2]
+    return a.reshape((H // k, k, W // k, k) + a.shape[2:]).mean((1, 3))
+
+
+def _geo_grow(seed, allow, n):
+    """Grow `seed` by up to n 4-neighbour steps, only through `allow` cells."""
+    m = seed & allow
+    for _ in range(n):
+        g = m.copy(); g[1:] |= m[:-1]; g[:-1] |= m[1:]; g[:, 1:] |= m[:, :-1]; g[:, :-1] |= m[:, 1:]
+        g &= allow
+        if np.array_equal(g, m):
+            break
+        m = g
+    return m
+
+
+def _smooth_target(a, w, sigmas=(40, 120, 360), lam=(1.0, 0.1, 0.01)):
+    """Low-frequency colour of the weighted pixels as a mixture of normalized blurs: the finest scale wins wherever
+    it has support, coarser scales take over smoothly deep inside big holes (no seams between the scales)."""
+    num, den = 0.0, 0.0
+    for s, l in zip(sigmas, lam):
+        num = num + l * _gauss_img((a * w[..., None]).astype(np.float32), s)
+        den = den + l * _gauss_img(w[..., None].astype(np.float32), s)
+    gm = a[w > 0].mean(0) if (w > 0).any() else a.reshape(-1, a.shape[-1]).mean(0)
+    return np.where(den > 1e-7, num / np.maximum(den, 1e-7), gm)
+
+
+def clean_object_texture(pid, hg, imgs, patch=112, seed=7):
+    """Under the removed big objects the bake shows trunk stubs, holes, dark skirts and contact shadows. Refill
+    those texels by texture bombing: jittered Hann-windowed patches of clean ground near the hole, picked to match
+    the local ground colour and blended with a variance-preserving sum (overlaps keep their contrast) on top of a
+    smooth low-frequency colour taken from the clean ground around the hole.
+    BUILD keys: tex_pocket (m2, ground pockets boxed in by objects that get refilled too), tex_dark (dark ground
+    joined to the hole below this fraction of the median ground luminance is refilled), tex_tol (donor colour
+    tolerance), tex_guide='raw' (target colour from the raw bake's hue instead of the clean ground around the
+    hole)."""
+    cfg = BUILD[pid]
+    if not cfg.get('strip') or not hg['big'].any():
+        return 0
+    img, nimg = imgs['color'], imgs['normal']
+    size = img.size[0]
+    # grid masks: the objects with their skirt (~0.3 m), plus small pockets of ground boxed in between them
+    bt = grow(hg['big'], 7)
+    watg = grow(hg['water'], 3)
+    pockets, _ = components(~bt & hg['ins'] & ~watg)
+    for cells in pockets:
+        if len(cells) * GRID * GRID < cfg.get('tex_pocket', 1.5):
+            bt.flat[cells] = True
+    hg['big_tex'] = bt
+    # not a donor and not part of the target colour: small objects, water, and the wet / bluish shore (~0.4 m)
+    hg['busy_tex'] = grow(hg['obj'], 3) | grow(hg['water'], 10)
+    hg['water_tex'] = watg
+    M = texel_mask(pid, hg, 'big_tex', size)
+    if not M.any():
+        return 0
+    INS = texel_mask(pid, hg, 'ins', size)
+    BUSY = texel_mask(pid, hg, 'busy_tex', size)
+    WAT = texel_mask(pid, hg, 'water_tex', size)
+    px = np.empty(size * size * 4, dtype=np.float32); img.pixels.foreach_get(px)
+    a = px.reshape(size, size, 4)
+    rgb = a[..., :3].copy()
+    npx = np.empty(size * size * 4, dtype=np.float32); nimg.pixels.foreach_get(npx)
+    nrm = npx.reshape(size, size, 4)[..., :3] * 2.0 - 1.0
+    lum = rgb @ LUMW
+    clean = erode(INS, 12) & ~M & ~BUSY
+    if not clean.any():
+        return -1
+    # dark ground joined to the hole (contact shadow / dark skirt baked into the source colours): refill it too
+    k4 = 4
+    ref = float(np.median(lum[clean]))
+    lb4 = _gauss_img(_down(lum, k4)[..., None], 3)[..., 0]
+    dark4 = (lb4 < cfg.get('tex_dark', 0.8) * ref) & (_down(INS.astype(np.float32), k4) > 0.5) \
+        & (_down(WAT.astype(np.float32), k4) < 0.5)
+    M4 = _down(M.astype(np.float32), k4) > 0.5
+    sh4 = _geo_grow(grow(M4, 1), dark4, 40) & ~M4
+    # ground pockets the shadow ring has closed off (texel level this time)
+    ins4 = (_down(INS.astype(np.float32), k4) > 0.5) & (_down(WAT.astype(np.float32), k4) < 0.5)
+    m4 = M4 | sh4
+    tex_m2 = (k4 * uv_box(pid)[2] / size) ** 2
+    for cells in components(~m4 & ins4)[0]:
+        if len(cells) * tex_m2 < cfg.get('tex_pocket', 1.5):
+            sh4.flat[cells] = True
+    if sh4.any():
+        M |= np.repeat(np.repeat(sh4, k4, 0), k4, 1)
+        clean &= ~M
+    hg['tex_M4'] = _down(M.astype(np.float32), k4) > 0.5
+    dark = np.repeat(np.repeat(dark4, k4, 0), k4, 1)
+    # donor centres: the whole patch window is clean (integral image), on a coarse grid; their mean colours
+    P, h = patch, patch // 2
+    ci = np.pad(np.cumsum(np.cumsum(clean.astype(np.int32), 0), 1), ((1, 0), (1, 0)))
+    st = 8
+    cy, cx = np.meshgrid(np.arange(h, size - h, st), np.arange(h, size - h, st), indexing='ij')
+    win = ci[cy + h, cx + h] - ci[cy - h, cx + h] - ci[cy + h, cx - h] + ci[cy - h, cx - h]
+    ok = win == P * P
+    dy_, dx_ = cy[ok], cx[ok]
+    if len(dy_) < 8:
+        return -1
+    cr = np.pad(np.cumsum(np.cumsum(rgb.astype(np.float64), 0), 1), ((1, 0), (1, 0), (0, 0)))
+    mu = ((cr[dy_ + h, dx_ + h] - cr[dy_ - h, dx_ + h] - cr[dy_ + h, dx_ - h] + cr[dy_ - h, dx_ - h])
+          / (P * P)).astype(np.float32)
+    del cr
+    # the colour the hole should have: smooth blend of the clean, not shadowed ground around it
+    T = _smooth_target(rgb, (INS & ~M & ~BUSY & ~dark).astype(np.float32)).astype(np.float32)
+    if cfg.get('tex_guide') == 'raw':
+        # when the clean ground is not what lay under the objects (a beach beside a canopy that grew on grass), let
+        # the raw bake's low-pass colour pick, away from the hole's rim, the nearer of two clean-ground colours
+        X = rgb[clean][::37]
+        cc = np.array([np.percentile(X, 25, 0), np.percentile(X, 75, 0)])
+        for _ in range(12):
+            lab = ((X[:, None, :] - cc[None]) ** 2).sum(-1).argmin(1)
+            cc = np.array([X[lab == k].mean(0) if (lab == k).any() else cc[k] for k in range(len(cc))])
+        G4 = _gauss_img(_down(rgb, k4), 6)
+        lab4 = ((G4[..., None, :] - cc[None, None]) ** 2).sum(-1).argmin(-1)
+        Tg4 = _gauss_img(cc[lab4].astype(np.float32), 15)
+        Tg = _gauss_img(np.repeat(np.repeat(Tg4, k4, 0), k4, 1), 3)
+        deep = smoothstep((_gauss_img(M.astype(np.float32)[..., None], 40) - 0.5) / 0.4)
+        T = (T * (1 - deep) + Tg * deep).astype(np.float32)
+    rng = np.random.default_rng(seed)
+    acc = np.zeros((size, size, 3), dtype=np.float32)
+    nacc = np.zeros((size, size, 3), dtype=np.float32)
+    e2 = np.zeros((size, size), dtype=np.float32)
+    w1 = np.zeros((size, size), dtype=np.float32)
+    wy = np.sin(np.pi * (np.arange(P) + 0.5) / P) ** 2
+    W2 = (wy[:, None] * wy[None, :]).astype(np.float32)
+    jj, ii = np.nonzero(M)
+    y0, y1 = max(h, jj.min() - P), min(size - h, jj.max() + P)
+    x0, x1 = max(h, ii.min() - P), min(size - h, ii.max() + P)
+    Mi = np.pad(np.cumsum(np.cumsum(M.astype(np.int32), 0), 1), ((1, 0), (1, 0)))
+    jit, tol = P // 8, cfg.get('tex_tol', 0.10)
+    n_patch = n_far = 0
+    for ty in range(y0, y1 + 1, h):
+        for tx in range(x0, x1 + 1, h):
+            oy, ox = rng.integers(-jit, jit + 1, 2)
+            qy, qx = int(min(max(ty + oy, h), size - h)), int(min(max(tx + ox, h), size - h))
+            ya, yb, xa, xb = max(0, qy - P), min(size, qy + P), max(0, qx - P), min(size, qx + P)
+            if Mi[yb, xb] - Mi[ya, xb] - Mi[yb, xa] + Mi[ya, xa] == 0:
+                continue  # this patch and its neighbours never touch the hole
+            t = T[qy, qx]
+            err = np.abs(mu - t).sum(1) / max(float(t.sum()), 1e-3)
+            d2 = (dy_ - qy) ** 2 + (dx_ - qx) ** 2
+            # deep inside a big hole draw from a wider ring of donors, so one nearby ground type does not take over
+            K = int(min(len(d2), np.clip(60 + 0.5 * math.sqrt(float(d2.min())), 60, 400)))
+            near = np.argpartition(d2, K - 1)[:K]
+            pick = near[err[near] < tol]
+            if len(pick) < 6:  # no donor of the wanted colour close by: the nearest ones of that colour anywhere
+                good = np.nonzero(err < tol)[0]
+                if len(good) >= 6:
+                    pick = good[np.argpartition(d2[good], min(40, len(good) - 1))[:40]]
+                    n_far += 1
+                else:
+                    pick = np.argpartition(err, 5)[:6]
+            kk = pick[rng.integers(len(pick))]
+            sy, sx = int(dy_[kk]), int(dx_[kk])
+            dst = (slice(qy - h, qy + h), slice(qx - h, qx + h))
+            d = rgb[sy - h:sy + h, sx - h:sx + h] - mu[kk]
+            acc[dst] += d * W2[..., None]
+            e2[dst] += (d * d).sum(-1) * W2
+            ns = nrm[sy - h:sy + h, sx - h:sx + h]
+            nacc[dst] += (ns - ns.mean((0, 1))) * W2[..., None]
+            w1[dst] += W2
+            n_patch += 1
+    have = w1 > 1e-3
+    w1s = np.maximum(w1, 1e-3)
+    avg = acc / w1s[..., None]
+    # overlaps of unrelated patches average their detail away: restore the mean detail energy of the patches that
+    # met there (gain ~1 where one patch dominates, up to ~2 where four overlap evenly)
+    e_patch = _gauss_img((e2 / w1s)[..., None], 6)[..., 0]
+    e_avg = _gauss_img((avg * avg).sum(-1)[..., None], 6)[..., 0]
+    gain = np.where(have, np.clip(np.sqrt(e_patch / np.maximum(e_avg, 1e-6)), 1.0, 2.0), 1.0)[..., None]
+    fill = T + np.where(have[..., None], avg * gain, 0.0)
+    nfill = np.where(have[..., None], nacc / w1s[..., None] * gain, 0.0) + np.array([0.0, 0.0, 1.0], dtype=np.float32)
+    nfill /= np.maximum(np.linalg.norm(nfill, axis=-1, keepdims=True), 1e-6)
+    soft = np.clip(_gauss_img(M.astype(np.float32)[..., None], 6)[..., 0] * 2.0, 0.0, 1.0)
+    soft = np.where(M, 1.0, soft)[..., None]
+    out = rgb * (1 - soft) + fill * soft
+    a[..., :3] = np.clip(out, 0, 1).astype(np.float32)
+    img.pixels.foreach_set(a.ravel())
+    nout = nrm * (1 - soft) + nfill * soft
+    nout /= np.maximum(np.linalg.norm(nout, axis=-1, keepdims=True), 1e-6)
+    n4 = npx.reshape(size, size, 4)
+    n4[..., :3] = (nout * 0.5 + 0.5).astype(np.float32)
+    nimg.pixels.foreach_set(n4.ravel())
+    hg['tex_patches'], hg['tex_far'] = n_patch, n_far
+    return int(M.sum())
+
+
+def reclean(pid, **kw):
+    """Re-run clean_object_texture from the saved raw bake (plate_<pid>_<kind>_raw.png), no re-bake."""
+    hg = bpy.app.driver_namespace['v2_hg'][pid]
+    imgs = {}
+    for kind in ('color', 'normal'):
+        img = bpy.data.images[f'plate_{pid}_{kind}']
+        raw = bpy.data.images.load(os.path.join(WORK, f'plate_{pid}_{kind}_raw.png'), check_existing=False)
+        px = np.empty(raw.size[0] * raw.size[1] * 4, dtype=np.float32); raw.pixels.foreach_get(px)
+        bpy.data.images.remove(raw)
+        img.pixels.foreach_set(px)
+        imgs[kind] = img
+    n = clean_object_texture(pid, hg, imgs, **kw)
+    for kind, img in imgs.items():
+        img.filepath_raw = os.path.join(WORK, f'plate_{pid}_{kind}.png'); img.file_format = 'PNG'; img.save()
+    return n
+
+
 def bake_top(pid, top, src, hg, size=2048, samples=8, cage=0.2, ray=0.5):
+    g = bake_top_gen(pid, top, src, hg, size, samples, cage, ray)
+    try:
+        while True:
+            next(g)
+    except StopIteration as e:
+        return e.value
+
+
+def bake_top_gen(pid, top, src, hg, size=2048, samples=8, cage=0.2, ray=0.5):
+    """bake_top as a generator: yields after each bake so a timer can run it in steps."""
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
@@ -821,20 +1179,29 @@ def bake_top(pid, top, src, hg, size=2048, samples=8, cage=0.2, ray=0.5):
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_selected_to_active=True, cage_extrusion=cage,
                         max_ray_distance=ray, margin=4, margin_type='EXTEND', use_clear=False)
     t['color'] = round(_t.time() - t0, 1)
+    yield 'color'
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    src.select_set(True); top.select_set(True); bpy.context.view_layer.objects.active = top
     nt.nodes.active = nt.nodes['TEX_normal']; t0 = _t.time()
     bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', use_selected_to_active=True, cage_extrusion=cage,
                         max_ray_distance=ray, margin=4, margin_type='EXTEND', use_clear=False)
     t['normal'] = round(_t.time() - t0, 1)
+    yield 'normal'
     t['miss_px'] = inpaint_image(imgs['color'])
-    link_material(mat)
     os.makedirs(WORK, exist_ok=True)
+    if BUILD[pid].get('strip'):  # the bake before the object clean-up, so reclean() can redo it without a bake
+        for kind, img in imgs.items():
+            img.filepath_raw = os.path.join(WORK, f'plate_{pid}_{kind}_raw.png'); img.file_format = 'PNG'; img.save()
+    t['object_px'] = clean_object_texture(pid, hg, imgs)
+    link_material(mat)
     for kind, img in imgs.items():
         img.filepath_raw = os.path.join(WORK, f'plate_{pid}_{kind}.png'); img.file_format = 'PNG'; img.save()
     return t
 
 
-WALL_TEX_W = 2.8   # metres of wall per strata texture repeat
-WALL_TEX_H = 1.6   # metres of wall per texture height (z = 0 .. surface)
+WALL_TEX_W = 4.0   # metres of wall per strata texture repeat
+WALL_TEX_H = 1.6   # metres of wall per texture height, measured down from the rim (layers follow the terrain)
 
 
 def boundary_loops(me):
@@ -884,18 +1251,64 @@ def boundary_loop(me):
     return best, len(loops)
 
 
+STRATA_PNG = os.path.join(WORK, 'wall_strata.png')
+
+
+def make_strata_texture(side_png, box, out_png=STRATA_PNG, size=(1024, 512), fade=0.15):
+    """Crop the soil-layer band (box = x0, y0, x1, y1 in image pixels, y from the top) out of a flat-lit side
+    render of a Hyper3D plate and make it tile both ways (cross-fade the far end into the start)."""
+    im = bpy.data.images.load(side_png, check_existing=False)
+    w, h = im.size
+    px = np.empty(w * h * 4, dtype=np.float32); im.pixels.foreach_get(px)
+    bpy.data.images.remove(im)
+    a = px.reshape(h, w, 4)[::-1, :, :3]  # top row first
+    x0, y0, x1, y1 = box
+    b = a[y0:y1, x0:x1]
+    for axis in (1, 0):
+        n = b.shape[axis]
+        f = int(n * fade)
+        keep = n - f
+        t = (np.arange(f) / f).reshape((1, f, 1) if axis == 1 else (f, 1, 1))
+        head = np.take(b, np.arange(f), axis=axis)
+        tail = np.take(b, np.arange(keep, n), axis=axis)
+        b = np.take(b, np.arange(keep), axis=axis).copy()
+        if axis == 1:
+            b[:, :f] = head * t + tail * (1 - t)
+        else:
+            b[:f] = head * t + tail * (1 - t)
+    # resample to the output size (bilinear, separable)
+    W, H = size
+    yi = np.linspace(0, b.shape[0] - 1, H); xi = np.linspace(0, b.shape[1] - 1, W)
+    y0i = np.floor(yi).astype(int); y1i = np.minimum(y0i + 1, b.shape[0] - 1); ty = (yi - y0i)[:, None, None]
+    b = b[y0i] * (1 - ty) + b[y1i] * ty
+    x0i = np.floor(xi).astype(int); x1i = np.minimum(x0i + 1, b.shape[1] - 1); tx = (xi - x0i)[None, :, None]
+    b = b[:, x0i] * (1 - tx) + b[:, x1i] * tx
+    out = bpy.data.images.new('wall_strata', W, H, alpha=False)
+    rgba = np.concatenate([b[::-1], np.ones((H, W, 1))], 2).astype(np.float32)
+    out.pixels.foreach_set(rgba.ravel())
+    out.filepath_raw = out_png; out.file_format = 'PNG'; out.save()
+    return out
+
+
 def strata_material():
-    m = bpy.data.materials.get('MAT_strata')
-    if m:
-        return m
-    m = bpy.data.materials.new('MAT_strata')
+    m = bpy.data.materials.get('MAT_strata') or bpy.data.materials.new('MAT_strata')
     try:
         m.use_nodes = True
     except Exception:
         pass
-    p = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-    sock(p, 'Base Color').default_value = (0.42, 0.30, 0.20, 1)
+    nt = m.node_tree
+    p = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     sock(p, 'Roughness').default_value = 0.9
+    sock(p, 'Metallic').default_value = 0.0
+    img = bpy.data.images.get('wall_strata')
+    if img is None and os.path.exists(STRATA_PNG):
+        img = bpy.data.images.load(STRATA_PNG); img.name = 'wall_strata'
+    if img is not None:
+        tex = nt.nodes.get('TEX_strata') or nt.nodes.new('ShaderNodeTexImage')
+        tex.name = 'TEX_strata'; tex.image = img
+        nt.links.new(tex.outputs['Color'], sock(p, 'Base Color'))
+    else:
+        sock(p, 'Base Color').default_value = (0.42, 0.30, 0.20, 1)
     return m
 
 
@@ -937,7 +1350,7 @@ def build_walls(pid, top):
             u = arc[k]
             if (vi in (b, c)) and k == 0:
                 u = arc[n]  # seam: the closing segment ends at the full length
-            uvs.append((u / WALL_TEX_W, verts[vi][2] / WALL_TEX_H))
+            uvs.append((u / WALL_TEX_W, 1.0 - (ring[k, 2] - verts[vi][2]) / WALL_TEX_H))
     uvl.data.foreach_set('uv', np.array(uvs).ravel())
     me.materials.append(strata_material())
     ob = bpy.data.objects.new(name, me)
@@ -961,13 +1374,18 @@ def water_material():
 
 
 def build_water(pid, hg, cell=0.12):
-    """Flat water surface over the water mask (grown 2 grid cells under the banks)."""
+    """Flat water plane over the water mask, grown ~0.4 m under the banks: the terrain hides the plane wherever
+    it is higher, so the visible shore is the smooth line where plane and bank meet."""
     if hg['wl'] is None:
         return None
     W = hg['water'].copy()
-    for _ in range(2):
+    for _ in range(10):
         g = W.copy(); g[1:] |= W[:-1]; g[:-1] |= W[1:]; g[:, 1:] |= W[:, :-1]; g[:, :-1] |= W[:, 1:]; W = g
-    W &= hg['ins']
+    # stay inside the piece walls
+    xs, ys = hg['xs'], hg['ys']
+    gx, gy = np.meshgrid(xs, ys)
+    pts = np.stack([gx.ravel(), gy.ravel()], 1)
+    W &= inside(pts, offset_poly(outline_of(pid), WALL_INSET + 0.02)).reshape(W.shape)
     xs, ys = hg['xs'], hg['ys']
     k = max(1, int(round(cell / GRID)))
     Hc, Wc = W.shape[0] // k, W.shape[1] // k
@@ -979,9 +1397,10 @@ def build_water(pid, hg, cell=0.12):
         key = (j, i)
         if key not in vid:
             vid[key] = len(verts)
-            verts.append((float(xs[0] + i * k * GRID), float(ys[0] + j * k * GRID), hg['wl']))
+            verts.append((float(xs[0] + i * k * GRID), float(ys[0] + j * k * GRID), hg['wl'] - 0.01))
         return vid[key]
 
+    cm = W[:Hc * k, :Wc * k].reshape(Hc, k, Wc, k).all((1, 3))  # whole cells only: never past the walls
     for j in range(Hc):
         for i in range(Wc):
             if cm[j, i]:
@@ -1010,6 +1429,16 @@ def save_slots(pid, hg, fit):
 
 
 def build_plate(pid, tris=11000, size=2048):
+    g = build_plate_gen(pid, tris, size)
+    try:
+        while True:
+            next(g)
+    except StopIteration as e:
+        return e.value
+
+
+def build_plate_gen(pid, tris=11000, size=2048):
+    """build_plate as a generator (one yield per heavy stage) for run_jobs."""
     import time as _t
     T = {}
     t0 = _t.time()
@@ -1020,13 +1449,20 @@ def build_plate(pid, tris=11000, size=2048):
     hg = height_grid(pid, src, bvh, fit)
     hg = process_grid(pid, hg, fit)
     T['grid'] = round(_t.time() - t0, 1)
+    yield 'grid'
     top, n0, n1 = top_mesh(pid, hg, tris=tris)
     T['mesh'] = round(_t.time() - t0, 1)
     src.matrix_world = place_matrix(pid, fit)
     bpy.context.view_layer.update()
     T['stripped'] = strip_objects(pid, src, hg)
+    yield 'mesh'
     cage = max(0.2, hg['blend_dev'] + 0.08)
-    T['bake'] = bake_top(pid, top, src, hg, size=size, cage=cage, ray=cage + 0.35)
+    bg = bake_top_gen(pid, top, src, hg, size=size, cage=cage, ray=cage + 0.35)
+    try:
+        while True:
+            yield next(bg)
+    except StopIteration as e:
+        T['bake'] = e.value
     wall = build_walls(pid, top)
     water = build_water(pid, hg)
     save_slots(pid, hg, fit)
@@ -1036,3 +1472,102 @@ def build_plate(pid, tris=11000, size=2048):
              blend_dev=round(hg['blend_dev'], 3), z=(round(float(hg['Gf'][hg['ins']].min()), 2), round(float(hg['Gf'][hg['ins']].max()), 2)))
     bpy.app.driver_namespace.setdefault('v2_hg', {})[pid] = hg
     return T
+
+
+def rebake_gen(pid, size=2048):
+    """Bake the existing top again from a fresh source (big objects stripped): rewrites the raw and the cleaned
+    textures, keeps the meshes. Needs the plate's grid in driver_namespace['v2_hg']."""
+    import time as _t
+    t0 = _t.time()
+    hg = bpy.app.driver_namespace['v2_hg'][pid]
+    top = bpy.data.objects[f'plate_{pid}_top']
+    remove_src(pid)
+    src = load_src(pid)
+    src.matrix_world = place_matrix(pid, load_fit(pid))
+    bpy.context.view_layer.update()
+    T = {'stripped': strip_objects(pid, src, hg)}
+    yield 'strip'
+    cage = max(0.2, hg['blend_dev'] + 0.08)
+    bg = bake_top_gen(pid, top, src, hg, size=size, cage=cage, ray=cage + 0.35)
+    try:
+        while True:
+            yield next(bg)
+    except StopIteration as e:
+        T['bake'] = e.value
+    remove_src(pid)
+    T['total'] = round(_t.time() - t0, 1)
+    return T
+
+
+def _ui_override():
+    wm = bpy.context.window_manager
+    win = wm.windows[0] if wm and wm.windows else None
+    if not win:
+        return {}
+    area = next((a for a in win.screen.areas if a.type == 'VIEW_3D'), win.screen.areas[0])
+    return dict(window=win, screen=win.screen, area=area)
+
+
+def run_jobs(pids, save=True, gen=None):
+    """Build plates one stage per timer tick (each stage < ~2 min), saving the .blend after each plate.
+    gen: the per-plate generator (default build_plate_gen; rebake_gen for textures only).
+    Progress in bpy.app.driver_namespace['v2_jobs'] ('log', 'done')."""
+    gen = gen or build_plate_gen
+    import time as _t
+    ns = bpy.app.driver_namespace
+    J = {'queue': list(pids), 'log': [], 'gen': None, 'pid': None, 'done': False, 't0': 0.0}
+    ns['v2_jobs'] = J
+
+    def tick():
+        if J['done']:
+            return None
+        with bpy.context.temp_override(**_ui_override()):
+            try:
+                if J['gen'] is None:
+                    if not J['queue']:
+                        J['done'] = True
+                        return None
+                    J['pid'] = J['queue'].pop(0)
+                    J['gen'] = gen(J['pid'])
+                    J['t0'] = _t.time()
+                stage = next(J['gen'])
+                J['log'].append((J['pid'], stage, round(_t.time() - J['t0'], 1)))
+            except StopIteration as e:
+                J['log'].append((J['pid'], 'done', e.value))
+                J['gen'] = None
+                if save:
+                    bpy.ops.wm.save_mainfile()
+            except Exception as e:  # keep going with the next plate, report the error
+                import traceback
+                J['log'].append((J['pid'], 'error', traceback.format_exc()[-1500:]))
+                J['gen'] = None
+        return 0.2
+
+    bpy.app.timers.register(tick, first_interval=0.2)
+    return J
+
+
+def build_base(half=10.0, inset=0.06, top=0.30, bottom=-0.02):
+    """Dark slab under the whole board, hidden behind the outer walls: the 6 cm grooves between plates show
+    it as a thin dark seam instead of the background."""
+    name = 'board_base'
+    old = bpy.data.objects.get(name)
+    if old:
+        me_old = old.data; bpy.data.objects.remove(old, do_unlink=True); bpy.data.meshes.remove(me_old)
+    h = half - inset
+    vs = [(-h, -h, bottom), (h, -h, bottom), (h, h, bottom), (-h, h, bottom),
+          (-h, -h, top), (h, -h, top), (h, h, top), (-h, h, top)]
+    fs = [(4, 5, 6, 7), (0, 3, 2, 1), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    me = bpy.data.meshes.new(name); me.from_pydata(vs, [], fs); me.update()
+    m = bpy.data.materials.get('MAT_groove') or bpy.data.materials.new('MAT_groove')
+    try:
+        m.use_nodes = True
+    except Exception:
+        pass
+    p = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    sock(p, 'Base Color').default_value = (0.035, 0.026, 0.02, 1)
+    sock(p, 'Roughness').default_value = 1.0
+    me.materials.append(m)
+    ob = bpy.data.objects.new(name, me)
+    collection('BOARD').objects.link(ob)
+    return ob
