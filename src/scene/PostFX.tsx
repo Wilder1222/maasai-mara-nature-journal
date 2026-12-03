@@ -5,6 +5,7 @@ import { Fn, float, luminance, mix, pass, renderOutput, screenUV, select, vec3, 
 import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
 import { smaa } from 'three/addons/tsl/display/SMAANode.js'
+import { LOOK } from './look'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL node graphs are typed loosely here */
 type Node = any
@@ -28,8 +29,8 @@ export const renderGate = { open: true }
  */
 const grade = Fn(([c]: [Node]) => {
   const l = luminance(c.rgb)
-  const sat = mix(vec3(l), c.rgb, 1.15)
-  const graded = sat.sub(0.5).mul(1.08).add(0.5).add(vec3(0.015, 0.0, -0.015))
+  const sat = mix(vec3(l), c.rgb, LOOK.sat)
+  const graded = sat.sub(0.5).mul(LOOK.con).add(0.5).add(vec3(0.015, 0.0, -0.015))
   return vec4(graded.clamp(0, 1), 1)
 })
 

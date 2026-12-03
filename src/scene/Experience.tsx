@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useMemo } from 'react'
 import { Atmosphere } from './Atmosphere'
 import { CameraRig } from './CameraRig'
 import { Effects } from './Effects'
@@ -7,15 +7,11 @@ import { Animals } from './Animals'
 import { useWorld, World } from './World'
 import { PostFX } from './PostFX'
 import { useGame } from '../store/game'
-import { asset } from '../asset'
 
 export function Experience() {
   const data = useWorld()
   const period = useGame(s => s.period)
-  const [animals, setAnimals] = useState<string[]>([])
-  useEffect(() => {
-    fetch(asset('models/manifest.json')).then(r => (r.ok ? r.json() : {})).then((m: { animals?: string[] }) => setAnimals(m.animals ?? [])).catch(() => {})
-  }, [])
+  const animals = useMemo(() => data?.manifest.animals ?? [], [data?.manifest])
   return <>
     <Atmosphere period={period} bounds={data?.diorama.bounds ?? null} campfire={data?.diorama.campfire ?? null} />
     <CameraRig data={data} />

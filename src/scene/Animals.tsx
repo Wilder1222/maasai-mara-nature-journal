@@ -10,6 +10,7 @@ import { animalTaps, disposeObject, gltfLoader, spawnEffect } from './runtime'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
+import { ROUTE_ORDER, type TileId } from '../data/tiles'
 
 /** Model height in board units (the jeep is ~0.6 tall). */
 const HEIGHT: Record<SpeciesId, number> = {
@@ -58,8 +59,9 @@ function findClips(mixer: THREE.AnimationMixer, clips: THREE.AnimationClip[]) {
   return out
 }
 
-function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number): Instance {
+function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number, name: string): Instance {
   const home = new THREE.Group()
+  home.name = name
   home.position.copy(spot.position)
   home.rotation.y = spot.yaw
   const pivot = new THREE.Group()
@@ -183,7 +185,7 @@ function fxFor(id: SpeciesId, mood: Mood, at: THREE.Vector3, head: THREE.Vector3
 
 function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; herd: Spot[]; perch?: Spot; src: GLTF | null }) {
   const species = SPECIES_BY_ID[id]
-  const instances = useMemo(() => [spot, ...herd].map((s, i) => makeInstance(src, id, s, i * 0.37)), [src, id, spot, herd])
+  const instances = useMemo(() => [spot, ...herd].map((s, i) => makeInstance(src, id, s, i * 0.37, i ? `animal_${id}_${i}` : `animal_${id}`)), [src, id, spot, herd])
   const group = useMemo(() => new THREE.Group(), [])
   const fsm = useRef<{ phase: Phase; taps: number[]; t: number; dur: number; mood: Mood; until: number }>({ phase: 'idle', taps: [], t: 0, dur: 1, mood: 'calm', until: 0 })
   const look = useRef<{ yaw: number; until: number } | null>(null)
@@ -338,16 +340,19 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
 }
 
 /**
- * Hyper3D colour maps are brighter than the old board's hand-tuned albedo, and this scene's light
- * (sun 3 + sky + environment, AgX) washes them out to cream. Scale them down until the board is
- * rebuilt from the same Hyper3D source and the light is re-tuned for everything at once.
- * With ?debug, ?albedo=<k> overrides it for A/B checks.
+ * Colour-map scale per species under the global look (src/scene/look.ts). Fitted so that each animal,
+ * alone under the app's light, has the mean lightness of its reference art (refs 5.x), averaged over
+ * a sunlit and a shaded view: the Hyper3D maps came out lighter (rhino, hippo, elephant) or darker
+ * (buffalo, cheetah, giraffe) than the art. With ?debug, ?albedo=<k> sets every species to k.
  */
-const ALBEDO = 0.45
-const albedoFor = () => {
+const ALBEDO: Partial<Record<SpeciesId, number>> = {
+  elephant: 0.75, giraffe: 1.6, lion: 1.1, rhino: 0.6, leopard: 1.35,
+  cheetah: 1.6, hippo: 0.8, buffalo: 2.2, zebra: 1.35, wildebeest: 1.4,
+}
+const albedoFor = (id: string) => {
   const q = new URLSearchParams(location.search)
   const k = q.has('debug') ? Number(q.get('albedo')) : NaN
-  return Number.isFinite(k) && k > 0 ? k : ALBEDO
+  return Number.isFinite(k) && k > 0 ? k : ALBEDO[id as SpeciesId] ?? 1
 }
 
 /** Stable empty herd, so an Animal without one does not rebuild its instances on every render. */
@@ -357,17 +362,19 @@ export function Animals({ diorama, animals }: { diorama: Diorama; animals: strin
   const [models, setModels] = useState<Partial<Record<SpeciesId, GLTF>>>({})
   useEffect(() => {
     let alive = true
-    const albedo = albedoFor()
     const loaded: GLTF[] = []
-    for (const id of animals) {
-      gltfLoader.loadAsync(asset(`models/animals/${id}.glb`)).then(g => {
-        loaded.push(g)
-        // Clones share these materials, so this runs once per species.
-        g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m?.color) m.color.multiplyScalar(albedo) })
-        if (alive) setModels(m => ({ ...m, [id]: g }))
-        else disposeObject(g.scene)
-      }).catch(() => {})
-    }
+    const load = (id: string) => gltfLoader.loadAsync(asset(`models/animals/${id}.glb`)).then(g => {
+      loaded.push(g)
+      // Clones share these materials, so this runs once per species.
+      const albedo = albedoFor(id)
+      g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m?.color) m.color.multiplyScalar(albedo) })
+      if (alive) setModels(m => ({ ...m, [id]: g }))
+      else disposeObject(g.scene)
+    }).catch(() => {})
+    // First screen: the first three stops of the road; the rest follows in the background.
+    const rank = (id: string) => { const i = ROUTE_ORDER.indexOf(id as TileId); return i < 0 ? 99 : i }
+    const order = [...animals].sort((a, b) => rank(a) - rank(b))
+    Promise.all(order.slice(0, 3).map(load)).then(() => { if (alive) order.slice(3).forEach(load) })
     return () => { alive = false; loaded.forEach(g => disposeObject(g.scene)) }
   }, [animals])
   return <>

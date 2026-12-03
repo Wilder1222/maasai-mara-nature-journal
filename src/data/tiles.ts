@@ -13,9 +13,10 @@ export interface TileInfo {
 }
 
 // Order of the single winding road, starting at the camp.
+// v2 board (models/work/board/road_path.json "order"): camp, then the plates in road order, the hippo at the end.
 export const ROUTE_ORDER: TileId[] = [
-  'camp', 'hippo', 'cheetah', 'zebra', 'buffalo', 'elephant',
-  'giraffe', 'leopard', 'rhino', 'lion', 'wildebeest',
+  'camp', 'wildebeest', 'leopard', 'giraffe', 'elephant', 'lion',
+  'rhino', 'buffalo', 'zebra', 'cheetah', 'hippo',
 ]
 
 const art = (id: TileId) => asset(id === 'camp' ? 'art/tiles/camp.webp' : `art/animals/${id}.webp`)

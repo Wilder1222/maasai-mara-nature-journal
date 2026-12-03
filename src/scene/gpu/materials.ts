@@ -3,7 +3,7 @@ import {
   Fn, abs, attribute, cameraViewMatrix, cos, cross, dFdx, dFdy, dot, faceDirection, float, fwidth, luminance,
   materialColor, mix, modelScale, modelWorldMatrix, modelWorldMatrixInverse, normalGeometry, normalView,
   normalize, positionGeometry, positionLocal, positionView, positionWorld, screenUV, sign, sin, smoothstep,
-  texture, time, uniform, vec2, vec3, vec4, viewportSharedTexture,
+  texture, time, uniform, uv, vec2, vec3, vec4, viewportSharedTexture,
 } from 'three/tsl'
 import type { WaveField } from './waves'
 import { grainTexture, leafTexture } from './noise'
@@ -196,5 +196,42 @@ export function groundMaterial(src: THREE.Material, keepVertexColors = false) {
   const grain = coarse.mul(0.15).add(fine.mul(0.13)).sub(grit.mul(0.06))
   m.colorNode = texture(map).mul(grain.add(1))
   m.normalNode = bumpNormal(fine.add(coarse.mul(0.5)).add(grit.mul(0.3)), float(0.0015))
+  return m
+}
+
+/** Shared flame brightness: the scene raises it after dark, when the flames light the camp. */
+export const FLAME = { glow: uniform(1) }
+
+/**
+ * Campfire and wildfire flames: a camera-facing card (uv.y = 0 at the foot) shaded from two layers of the
+ * ground-grain noise scrolling upwards. The noise bends the flame more towards the top, licks tongues out
+ * of its tip and drives the colour from deep red at the edges through orange to a pale yellow core.
+ * `seed` shifts the noise, so neighbouring flames do not move in step.
+ */
+export function flameMaterial(seed: number) {
+  const m = new THREE.MeshBasicNodeMaterial()
+  m.name = 'flame'
+  m.transparent = true
+  m.depthWrite = false
+  m.side = THREE.DoubleSide
+  m.fog = false
+  const g = grainTexture()
+  const s = float(seed)
+  const p = uv()
+  const t = time.mul(0.55)
+  const n1 = texture(g, vec2(p.x.mul(0.55).add(s.mul(0.37)), p.y.mul(0.45).sub(t).add(s.mul(0.11)))).r
+  const n2 = texture(g, vec2(p.x.mul(1.1).add(s.mul(0.71)), p.y.mul(0.9).sub(t.mul(1.9)))).g
+  const n = n1.mul(0.6).add(n2.mul(0.4)).sub(0.5)
+  const y = p.y
+  const x = p.x.sub(0.5).add(n.mul(0.42).mul(y))
+  const width = float(0.46).mul(float(1).sub(y).max(0).pow(0.6)).mul(smoothstep(0.0, 0.18, y).mul(0.45).add(0.55))
+  const body = smoothstep(width, width.mul(0.25), abs(x))
+  const tongues = smoothstep(0.98, 0.5, y.add(n.mul(0.7)))
+  const foot = smoothstep(0.0, 0.07, y)
+  const a = body.mul(tongues).mul(foot).clamp(0, 1)
+  const heat = a.mul(float(1).sub(y.mul(0.6)))
+  const deep = mix(vec3(0.9, 0.22, 0.04), vec3(1.0, 0.56, 0.14), smoothstep(0.08, 0.42, heat))
+  m.colorNode = mix(deep, vec3(1.0, 0.93, 0.66), smoothstep(0.5, 0.88, heat)).mul(FLAME.glow)
+  m.opacityNode = a
   return m
 }

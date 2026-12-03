@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { PMREMGenerator, type WebGPURenderer } from 'three/webgpu'
 import type { Period } from '../store/game'
 import { WIND } from './gpu/materials'
+import { LOOK } from './look'
 
 interface Look {
   top: string; bottom: string; fog: string
@@ -13,11 +14,14 @@ interface Look {
   fill: string; fillPower: number
   /** Wind strength for grass, reeds and canopies (1 = midday breeze). */
   wind: number
+  /** Backdrop brightness (linear multiplier on top/bottom); day looks lift it to the art's cream backdrop. */
+  backdrop?: number
 }
 
 export const LOOKS: Record<Period, Look> = {
-  morning: { top: '#f3dcc0', bottom: '#f7efe4', fog: '#efe3d2', sun: '#ffd9ad', sunPower: 3.0, sunDir: [14, 11, 9], sky: '#fff1dc', ground: '#a08a68', hemi: 0.9, env: 0.55, fill: '#bcd2ff', fillPower: 0.35, wind: 0.75 },
-  noon: { top: '#e9efe9', bottom: '#f6f1e6', fog: '#f1ede2', sun: '#fff4dc', sunPower: 3.4, sunDir: [4, 22, 6], sky: '#f7f6ee', ground: '#b3a07c', hemi: 1.0, env: 0.7, fill: '#cfe0ff', fillPower: 0.3, wind: 1.0 },
+  // Day backdrops: #ffe6be x2 shows as rgb(241,225,203) after AgX and the grade; the art's backdrop is rgb(240,224,199).
+  morning: { top: '#f3dcc0', bottom: '#ffe6be', backdrop: 2, fog: '#efe3d2', sun: '#ffd9ad', sunPower: 3.0, sunDir: [14, 11, 9], sky: '#fff1dc', ground: '#a08a68', hemi: 0.9, env: 0.55, fill: '#bcd2ff', fillPower: 0.35, wind: 0.75 },
+  noon: { top: '#e9efe9', bottom: '#ffe6be', backdrop: 2, fog: '#f1ede2', sun: '#fff4dc', sunPower: 3.4, sunDir: [4, 22, 6], sky: '#f7f6ee', ground: '#b3a07c', hemi: 1.0, env: 0.7, fill: '#cfe0ff', fillPower: 0.3, wind: 1.0 },
   dusk: { top: '#d99a7c', bottom: '#f1cfae', fog: '#e7bf9f', sun: '#ff9a57', sunPower: 3.1, sunDir: [-15, 6.5, -4], sky: '#ffc59a', ground: '#7b5a52', hemi: 0.75, env: 0.45, fill: '#8f8fd8', fillPower: 0.45, wind: 1.25 },
   night: { top: '#101828', bottom: '#2a3550', fog: '#1f2a40', sun: '#b9ccff', sunPower: 0.75, sunDir: [-8, 16, -10], sky: '#5c6f9c', ground: '#2c2c3a', hemi: 0.55, env: 0.18, fill: '#6f80c8', fillPower: 0.25, wind: 0.45 },
 }
@@ -28,10 +32,10 @@ function Backdrop({ look }: { look: Look }) {
   useEffect(() => {
     const pos = geo.getAttribute('position')
     const colors = new Float32Array(pos.count * 3)
-    const top = new THREE.Color(look.top), bottom = new THREE.Color(look.bottom), c = new THREE.Color()
+    const top = new THREE.Color(look.top), bottom = new THREE.Color(LOOK.backdropColor ?? look.bottom), c = new THREE.Color()
     for (let i = 0; i < pos.count; i++) {
       const h = THREE.MathUtils.clamp(pos.getY(i) / 120, -1, 1)
-      c.copy(bottom).lerp(top, THREE.MathUtils.smoothstep(h, -0.05, 0.75))
+      c.copy(bottom).lerp(top, THREE.MathUtils.smoothstep(h, -0.05, 0.75)).multiplyScalar(LOOK.backdrop * (look.backdrop ?? 1))
       c.toArray(colors, i * 3)
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
@@ -139,19 +143,19 @@ export function Atmosphere({ period, bounds, campfire }: { period: Period; bound
     const l = target.current.look
     if (sun.current) {
       sun.current.color.lerp(tmp.c.set(l.sun), k)
-      sun.current.intensity += (l.sunPower - sun.current.intensity) * k
+      sun.current.intensity += (l.sunPower * LOOK.sun - sun.current.intensity) * k
       sun.current.position.lerp(tmp.v.set(...l.sunDir), k)
     }
     if (hemi.current) {
       hemi.current.color.lerp(tmp.c.set(l.sky), k)
       hemi.current.groundColor.lerp(tmp.c.set(l.ground), k)
-      hemi.current.intensity += (l.hemi - hemi.current.intensity) * k
+      hemi.current.intensity += (l.hemi * LOOK.hemi - hemi.current.intensity) * k
     }
     if (fill.current) {
       fill.current.color.lerp(tmp.c.set(l.fill), k)
-      fill.current.intensity += (l.fillPower - fill.current.intensity) * k
+      fill.current.intensity += (l.fillPower * LOOK.fill - fill.current.intensity) * k
     }
-    scene.environmentIntensity += (l.env - scene.environmentIntensity) * k
+    scene.environmentIntensity += (l.env * LOOK.env - scene.environmentIntensity) * k
     WIND.strength.value += (l.wind - WIND.strength.value) * k
   })
 
@@ -160,11 +164,11 @@ export function Atmosphere({ period, bounds, campfire }: { period: Period; bound
   const first = useRef(look).current
   return <>
     <Backdrop look={look} />
-    <hemisphereLight ref={hemi} args={[first.sky, first.ground, first.hemi]} />
-    <directionalLight ref={sun} position={first.sunDir} color={first.sun} intensity={first.sunPower} castShadow
+    <hemisphereLight ref={hemi} args={[first.sky, first.ground, first.hemi * LOOK.hemi]} />
+    <directionalLight ref={sun} position={first.sunDir} color={first.sun} intensity={first.sunPower * LOOK.sun} castShadow
       shadow-mapSize={[2048, 2048]} shadow-camera-left={-14} shadow-camera-right={14} shadow-camera-top={14} shadow-camera-bottom={-14}
       shadow-camera-near={1} shadow-camera-far={70} shadow-bias={-0.0004} shadow-normalBias={0.03} />
-    <directionalLight ref={fill} position={[-10, 6, 12]} color={first.fill} intensity={first.fillPower} />
+    <directionalLight ref={fill} position={[-10, 6, 12]} color={first.fill} intensity={first.fillPower * LOOK.fill} />
     {night && <Stars />}
     {night && bounds && <Fireflies bounds={bounds} />}
     {campfire && <Campfire at={campfire} night={night || period === 'dusk'} />}

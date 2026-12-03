@@ -9,6 +9,7 @@ import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, 
 import { postTarget, renderGate } from './PostFX'
 import { gltfLoader, animalTaps, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
+import { loadBoard, loadManifest, loadMore, type Manifest } from './board'
 import { useGame } from '../store/game'
 import { asset } from '../asset'
 import { sfx } from '../audio/sound'
@@ -22,6 +23,9 @@ export interface WorldData {
   /** FFT ripples shared by every water sheet. */
   waves: WaveField
   batches: BatchReport
+  manifest: Manifest
+  /** 1: first screen is up; 2: background props and scatter are in too. */
+  stage: 1 | 2
 }
 
 /** A/B switch for the optimisations: ?sc=off turns all off, ?sc=-leaf,-batch turns single ones off. */
@@ -46,13 +50,17 @@ export function useWorld() {
   useEffect(() => {
     let alive = true
     setStatus('loading', '0%')
-    const scatter = loadScatter()
-    gltfLoader.loadAsync(asset('models/diorama.glb'), e => {
-      if (e.total) setStatus('loading', `${Math.round((e.loaded / e.total) * 100)}%`)
-    }).then(async gltf => {
-      const group = await scatter
+    const progress = (k: number) => setStatus('loading', `${Math.round(k * 100)}%`)
+    ;(async () => {
+      const manifest = await loadManifest()
+      // v2: split files, first screen first. v1: the single diorama.glb.
+      const split = (manifest.version ?? 1) >= 2 && !!manifest.plates?.length
+      const board = split
+        ? await loadBoard(manifest, progress)
+        : { root: (await gltfLoader.loadAsync(asset('models/diorama.glb'), e => { if (e.total) progress(e.loaded / e.total) })).scene, routePoints: null }
       if (!alive) return
-      const diorama = parseDiorama(gltf.scene)
+      const diorama = parseDiorama(board.root)
+      if (board.routePoints && board.routePoints.length > 1) diorama.routePoints = board.routePoints
       const route = new Route(diorama.routePoints, diorama)
       const batches = componentOn('batch')
         ? batchStatics(diorama.root, (g, m) => { if (isLeaf(m)) addLeafTop(g) })
@@ -61,13 +69,28 @@ export function useWorld() {
       applyShaderComponents(diorama.root, waves)
       useGame.getState().registerHazards(diorama.hazards.map(h => ({ name: h.name, kind: h.kind, tile: h.tile, damaged: false })))
       setStatus('loading', '准备着色器…')
-      setData({ diorama, route, scatter: group, waves, batches })
-    }).catch(err => {
+      const base: WorldData = { diorama, route, scatter: null, waves, batches, manifest, stage: 1 }
+      setData(base)
+      // Stage 2, in the background: the other props (their hazards join the game), then the grass.
+      const more = split ? await loadMore(diorama.root, manifest.props ?? []).catch(() => []) : []
+      if (!alive) return
+      if (more.length) {
+        const fresh = parseDiorama(diorama.root)
+        const known = new Set(diorama.hazards.map(h => h.name))
+        diorama.hazards.push(...fresh.hazards.filter(h => !known.has(h.name)))
+        applyShaderComponents(diorama.root, waves)
+        useGame.getState().registerHazards(diorama.hazards.map(h => ({ name: h.name, kind: h.kind, tile: h.tile, damaged: false })))
+      }
+      const scatter = await loadScatter()
+      if (alive) setData({ ...base, scatter, stage: 2 })
+    })().catch(err => {
       if (alive) setStatus('missing', String(err?.message ?? err))
     })
     return () => { alive = false }
   }, [setStatus, gl])
-  useEffect(() => () => data?.waves.dispose(), [data])
+  // Stage 2 replaces `data` but keeps the same wave field: dispose it only when the field itself goes.
+  const waves = data?.waves
+  useEffect(() => () => waves?.dispose(), [waves])
   return data
 }
 
@@ -160,6 +183,15 @@ async function loadScatter(): Promise<THREE.Group | null> {
         base.set([p.x, p.y, p.z, height * data[k + 7]], i * 4)
       }
       geo.setAttribute('iBase', new THREE.InstancedBufferAttribute(base, 4))
+      // v2 (stride 11): a linear rgb tint per instance, the colour of the ground under the tuft.
+      if (index.stride >= 11) {
+        const c = new THREE.Color()
+        for (let i = 0; i < entry.count; i++) {
+          const k = (entry.offset + i) * index.stride
+          inst.setColorAt(i, c.setRGB(data[k + 8], data[k + 9], data[k + 10], THREE.LinearSRGBColorSpace))
+        }
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+      }
       inst.instanceMatrix.needsUpdate = true
       inst.computeBoundingSphere()
       inst.receiveShadow = true
@@ -181,11 +213,15 @@ async function loadScatter(): Promise<THREE.Group | null> {
  * so the tiles outside the first view are included, and with hidden props (flames, litter, snares,
  * stumps) shown so their first appearance does not stall either. Nothing is drawn meanwhile.
  */
+let compiling = 0
+
 async function precompile(gl: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera) {
   const culled: THREE.Object3D[] = []
   const hidden: THREE.Object3D[] = []
   const prev = gl.getRenderTarget()
   let job: Promise<unknown> = Promise.resolve()
+  // Compiles can overlap (stage 2 starts while the first one runs): the gate opens when the last ends.
+  compiling++
   renderGate.open = false
   // Water copies the frame behind it in a node update that needs a live render pass; outside one it
   // ends a finished pass, and three.js files that GPU error under a random pipeline's error scope.
@@ -210,7 +246,7 @@ async function precompile(gl: WebGPURenderer, scene: THREE.Scene, camera: THREE.
     hidden.forEach(o => { o.visible = false })
     skipped.forEach(o => { o.visible = true })
   }
-  try { await job } finally { renderGate.open = true }
+  try { await job } finally { compiling--; renderGate.open = compiling === 0 }
 }
 
 export function World({ data, children }: { data: WorldData; children?: ReactNode }) {
@@ -239,6 +275,10 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       })
     return () => { alive = false }
   }, [gl, scene, get])
+  // Stage 2 pieces: compile their pipelines in the background instead of on first sight.
+  useEffect(() => {
+    if (data.stage === 2) precompile(gl, scene, get().camera).catch(() => {})
+  }, [data.stage, gl, scene, get])
   useFrame((_, dt) => {
     const w = warm.current
     if (!w) return
@@ -265,6 +305,7 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
   // ?debug exposes read-only helpers for automated UI checks.
   useEffect(() => {
     if (!location.search.includes('debug')) return
+    const soloState: { hidden: THREE.Object3D[]; background: THREE.Scene['background'] } = { hidden: [], background: null }
     ;(window as unknown as { __mara: unknown }).__mara = {
       project(name: string) {
         const o = diorama.root.getObjectByName(name)
@@ -297,6 +338,57 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
         const road = data.route.tangent(st.s, new THREE.Vector3()).multiplyScalar(Math.sign(st.to - st.from) || 1).setY(0).normalize()
         const r = (v: THREE.Vector3) => [+v.x.toFixed(2), +v.z.toFixed(2)]
         return { s: +st.s.toFixed(2), moving: st.moving, nose: r(nose), travel: r(road), angle: Math.round(THREE.MathUtils.radToDeg(nose.angleTo(road))) }
+      },
+      /**
+       * Camera on one object of the scene (name as three.js has it, e.g. animal_zebra, tent_camp_1, ground_hippo):
+       * from azimuth `az` (degrees round +Y, 0 = from +Z) and `polar` (degrees down from straight up), at
+       * `fit` times the object's bounding radius. For side-by-side shots with the Blender renders.
+       * `local` measures the azimuth from the object's own front (+Z) instead of world +Z.
+       */
+      focus(name: string, az = -45, polar = 65, fit = 2.4, local = false) {
+        let root: THREE.Object3D = diorama.root
+        while (root.parent) root = root.parent
+        const o = root.getObjectByName(name)
+        const ctl = get().controls as unknown as { setLookAt: (...a: (number | boolean)[]) => Promise<void>; minDistance: number } | null
+        if (!o || !ctl) return null
+        const sphere = new THREE.Box3().setFromObject(o).getBoundingSphere(new THREE.Sphere())
+        if (local) {
+          const f = new THREE.Vector3(0, 0, 1).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()))
+          az += THREE.MathUtils.radToDeg(Math.atan2(f.x, f.z))
+        }
+        const a = THREE.MathUtils.degToRad(az), p = THREE.MathUtils.degToRad(polar)
+        const d = Math.max(0.3, sphere.radius * fit)
+        const c = sphere.center
+        ctl.minDistance = 0.1
+        void ctl.setLookAt(c.x + d * Math.sin(p) * Math.sin(a), c.y + d * Math.cos(p), c.z + d * Math.sin(p) * Math.cos(a), c.x, c.y, c.z, false)
+        return { center: c.toArray().map(v => +v.toFixed(2)), radius: +sphere.radius.toFixed(2) }
+      },
+      /**
+       * Only `name` and its children stay visible, on a flat background, so its colours can be measured
+       * against the reference art under the app's own light. unsolo() shows everything again.
+       */
+      solo(name: string, bg = '#f3e6d0') {
+        let root: THREE.Object3D = diorama.root
+        while (root.parent) root = root.parent
+        const o = root.getObjectByName(name)
+        if (!o) return false
+        const keep = new Set<THREE.Object3D>()
+        o.traverse(c => { keep.add(c) })
+        for (let p = o.parent; p; p = p.parent) keep.add(p)
+        root.traverse(c => {
+          if (keep.has(c) || !c.visible) return
+          if ((c as THREE.Mesh).isMesh || (c as THREE.Line).isLine || (c as THREE.Points).isPoints) { c.visible = false; soloState.hidden.push(c) }
+        })
+        if (root instanceof THREE.Scene) { soloState.background = root.background; root.background = new THREE.Color(bg) }
+        return true
+      },
+      unsolo() {
+        soloState.hidden.forEach(c => { c.visible = true })
+        soloState.hidden.length = 0
+        let root: THREE.Object3D = diorama.root
+        while (root.parent) root = root.parent
+        if (root instanceof THREE.Scene) root.background = soloState.background
+        return true
       },
       /** Same as tapping the animal. */
       tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
@@ -345,7 +437,7 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
         return out
       },
     }
-  }, [camera, size, diorama, gl, waves, data.batches])
+  }, [camera, size, diorama, gl, waves, data.batches, get])
 
   useFrame((_, dt) => {
     // Snares appear now and then on the rhino or elephant tiles.
@@ -401,7 +493,8 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
   return <group onPointerDown={onDown} onClick={onClick}>
     <primitive object={diorama.root} />
     {scatter && <primitive object={scatter} />}
-    <Hazards list={diorama.hazards} />
+    {/* A fresh array per render, so the props that stage 2 adds get their effects (keyed by name). */}
+    <Hazards list={[...diorama.hazards]} stump={data.manifest.repair?.stump} />
     {children}
   </group>
 }

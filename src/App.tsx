@@ -8,6 +8,7 @@ import { InfoCard } from './ui/InfoCard'
 import { Passport, Quiz } from './ui/Modals'
 import { useGame } from './store/game'
 import { sfx } from './audio/sound'
+import { LOOK } from './scene/look'
 
 /**
  * three.js WebGPURenderer: WebGPU where the browser has it, otherwise its WebGL2 backend
@@ -36,8 +37,8 @@ export default function App() {
       camera={{ fov: 32, near: 0.1, far: 400, position: [-15.5, 15.5, 22.5] }}
       gl={createRenderer}
       onCreated={({ gl }) => {
-        gl.toneMapping = THREE.AgXToneMapping
-        gl.toneMappingExposure = 1.05
+        gl.toneMapping = LOOK.toneMapping
+        gl.toneMappingExposure = LOOK.exposure
         gl.shadowMap.type = THREE.PCFSoftShadowMap
       }}
     >

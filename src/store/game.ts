@@ -112,7 +112,8 @@ export const useGame = create<GameState>((set, get) => ({
     get().stamp(id)
   },
   alertFrom: from => set({ alert: { from, tick: next() } }),
-  registerHazards: list => set({ hazards: Object.fromEntries(list.map(h => [h.name, h])) }),
+  // Keeps the state of hazards already known (props loaded in the background register again).
+  registerHazards: list => set(s => ({ hazards: Object.fromEntries(list.map(h => [h.name, s.hazards[h.name] ?? h])) })),
   damage: name => {
     const h = get().hazards[name]
     if (!h || h.damaged) { if (h) set({ card: { type: 'eco', topic: h.kind, name } }); return }

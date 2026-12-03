@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { HazardNode } from './parse'
 import { spawnEffect } from './runtime'
+import { repairModel } from './board'
 import { useGame } from '../store/game'
 
 const easeOutBack = (x: number) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2
@@ -19,9 +20,71 @@ function partsOf(o: THREE.Object3D) {
   return { canopy, trunk, stump }
 }
 
-function TreeFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
+/**
+ * A single-mesh tree with a stump model (props/stump.glb): felled -> the tree hides and a stump stands at its base;
+ * replanted -> the stump goes, a sapling (the same tree at a fifth of its size) sprouts and grows back to full.
+ */
+function ModelTreeFX({ h, damaged, stump }: { h: HazardNode; damaged: boolean; stump: THREE.Object3D }) {
+  const o = h.object
+  const base = useMemo(() => ({ scale: o.scale.clone(), rot: o.rotation.clone() }), [o])
+  const stand = useMemo(() => {
+    const s = stump.clone(true)
+    s.traverse(c => { const m = c as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true } })
+    const box = new THREE.Box3().setFromObject(s)
+    const size = box.getSize(new THREE.Vector3())
+    // Stump footprint: a quarter of the canopy width, at least 9 cm.
+    const k = Math.max(0.09, h.radius * 0.5) / Math.max(0.001, Math.max(size.x, size.z))
+    s.scale.setScalar(k)
+    const treeBox = new THREE.Box3().setFromObject(o)
+    s.position.set(h.center.x, treeBox.min.y - box.min.y * k, h.center.z)
+    s.rotation.y = o.rotation.y
+    s.visible = false
+    s.userData.pick = { kind: 'hazard', name: h.name }
+    return s
+  }, [stump, o, h])
+  const anim = useRef<{ mode: 'idle' | 'cut' | 'stump' | 'sprout' | 'grow'; t: number }>({ mode: 'idle', t: 0 })
+  const prev = useRef(damaged)
+  useEffect(() => {
+    if (prev.current === damaged) return
+    prev.current = damaged
+    anim.current = { mode: damaged ? 'cut' : 'sprout', t: 0 }
+    if (damaged) spawnEffect({ kind: 'burst', position: h.top, color: '#7f9a4c', count: 46, size: 0.05, spread: 1.2, speed: 0.6, gravity: 1.1, duration: 2.2 })
+    else spawnEffect({ kind: 'sparkle', position: h.center, color: '#d9f08a', count: 30, duration: 1.8 })
+  }, [damaged, h])
+  useFrame((_, dt) => {
+    const a = anim.current
+    a.t += dt
+    if (a.mode === 'cut') {
+      // Shake, then fall: the tree tips over and sinks while the stump appears.
+      const k = Math.min(1, Math.max(0, (a.t - 0.5) / 0.6))
+      o.rotation.z = base.rot.z + Math.sin(a.t * 38) * 0.07 * Math.max(0, 1 - a.t / 0.5) + k * k * 1.3
+      stand.visible = a.t > 0.5
+      if (a.t > 1.1) { o.visible = false; o.rotation.copy(base.rot); a.mode = 'stump' }
+    } else if (a.mode === 'sprout') {
+      // The stump makes way for a sapling.
+      stand.visible = false
+      o.visible = true
+      o.rotation.copy(base.rot)
+      o.scale.copy(base.scale).multiplyScalar(0.2 * easeOutBack(Math.min(1, a.t / 0.6)))
+      if (a.t > 1.2) { a.mode = 'grow'; a.t = 0 }
+    } else if (a.mode === 'grow') {
+      const k = 0.2 + 0.8 * easeOutBack(Math.min(1, a.t / 1.9))
+      o.scale.copy(base.scale).multiplyScalar(k)
+      if (a.t > 1.9) { o.scale.copy(base.scale); a.mode = 'idle' }
+    }
+  })
+  return <primitive object={stand} />
+}
+
+function TreeFX({ h, damaged, stump }: { h: HazardNode; damaged: boolean; stump: THREE.Object3D | null }) {
   const o = h.object
   const parts = useMemo(() => ({ ...partsOf(o), scale: o.scale.clone(), rot: o.rotation.clone() }), [o])
+  if (stump && !parts.canopy.length && !parts.trunk.length) return <ModelTreeFX h={h} damaged={damaged} stump={stump} />
+  return <PartTreeFX h={h} damaged={damaged} parts={parts} />
+}
+
+function PartTreeFX({ h, damaged, parts }: { h: HazardNode; damaged: boolean; parts: ReturnType<typeof partsOf> & { scale: THREE.Vector3; rot: THREE.Euler } }) {
+  const o = h.object
   const anim = useRef<{ mode: 'idle' | 'cut' | 'stump' | 'grow'; t: number }>({ mode: 'idle', t: 0 })
   const prev = useRef(damaged)
   useEffect(() => {
@@ -175,14 +238,16 @@ function TrapFX({ h, active }: { h: HazardNode; active: boolean }) {
   return null
 }
 
-export function Hazards({ list }: { list: HazardNode[] }) {
+export function Hazards({ list, stump: stumpUrl }: { list: HazardNode[]; stump?: string }) {
   const state = useGame(s => s.hazards)
   const trap = useGame(s => s.trap)
+  const [stump, setStump] = useState<THREE.Object3D | null>(null)
+  useEffect(() => { let alive = true; repairModel(stumpUrl).then(m => { if (alive) setStump(m) }); return () => { alive = false } }, [stumpUrl])
   return <>
     {list.map(h => {
       const damaged = !!state[h.name]?.damaged
       switch (h.kind) {
-        case 'tree': return <TreeFX key={h.name} h={h} damaged={damaged} />
+        case 'tree': return <TreeFX key={h.name} h={h} damaged={damaged} stump={stump} />
         case 'water': return <WaterFX key={h.name} h={h} damaged={damaged} />
         case 'fire': return <FireFX key={h.name} h={h} damaged={damaged} />
         case 'trap': return <TrapFX key={h.name} h={h} active={trap === h.name} />

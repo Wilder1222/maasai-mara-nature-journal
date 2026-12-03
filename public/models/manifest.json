@@ -1,6 +1,81 @@
 {
-  "diorama": "/models/diorama.glb",
-  "jeep": "/models/jeep.glb",
-  "animals": ["elephant", "giraffe", "lion", "rhino", "leopard", "zebra", "cheetah", "hippo", "buffalo", "wildebeest"],
-  "scatter": "/models/scatter.glb"
+ "version": 2,
+ "plates": [
+  {
+   "tile": "wildebeest",
+   "url": "/models/plates/plate_01.glb"
+  },
+  {
+   "tile": "leopard",
+   "url": "/models/plates/plate_02.glb"
+  },
+  {
+   "tile": "giraffe",
+   "url": "/models/plates/plate_03.glb"
+  },
+  {
+   "tile": "elephant",
+   "url": "/models/plates/plate_04.glb"
+  },
+  {
+   "tile": "lion",
+   "url": "/models/plates/plate_05.glb"
+  },
+  {
+   "tile": "rhino",
+   "url": "/models/plates/plate_06.glb"
+  },
+  {
+   "tile": "buffalo",
+   "url": "/models/plates/plate_07.glb"
+  },
+  {
+   "tile": "zebra",
+   "url": "/models/plates/plate_08.glb"
+  },
+  {
+   "tile": "cheetah",
+   "url": "/models/plates/plate_09.glb"
+  },
+  {
+   "tile": "hippo",
+   "url": "/models/plates/plate_10.glb"
+  }
+ ],
+ "board": [
+  "/models/road_and_water.glb",
+  "/models/props/camp.glb",
+  "/models/props/flora.glb"
+ ],
+ "jeep": "/models/jeep.glb",
+ "road_path": "/models/road_path.json",
+ "props": [
+  "/models/props/rocks.glb",
+  "/models/props/traps.glb",
+  "/models/props/balloon.glb"
+ ],
+ "repair": {
+  "stump": "/models/props/stump.glb"
+ },
+ "animals": [
+  "elephant",
+  "giraffe",
+  "lion",
+  "rhino",
+  "leopard",
+  "zebra",
+  "cheetah",
+  "hippo",
+  "buffalo",
+  "wildebeest"
+ ],
+ "extras": {
+  "wildebeest_lod": "/models/animals/wildebeest_lod.glb",
+  "vulture": "/models/animals/vulture.glb",
+  "gazelle": "/models/animals/gazelle.glb",
+  "crocodile": "/models/animals/crocodile.glb",
+  "explorer_m": "/models/animals/explorer_m.glb",
+  "explorer_f": "/models/animals/explorer_f.glb"
+ },
+ "scatter": "/models/scatter.glb"
 }
