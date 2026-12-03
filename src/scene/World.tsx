@@ -413,6 +413,8 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       /** Hazard names and kinds, and the same as a hazard going wrong (wildfire, felled tree, ...). */
       hazards() { return Object.values(useGame.getState().hazards).map(h => `${h.kind}:${h.name}${h.damaged ? '*' : ''}`) },
       damage(name: string) { useGame.getState().damage(name); return useGame.getState().hazards[name]?.damaged ?? false },
+      /** The game store, for UI checks (open a card, stamp the passport, ...). */
+      game: useGame,
       /** Same as tapping the animal. */
       tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
       /** World position of each species' lead animal now (they roam), and how far it is from its spot. */

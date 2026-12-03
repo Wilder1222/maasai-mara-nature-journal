@@ -6,6 +6,12 @@ import { useGame, type EcoTopic } from '../store/game'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
 
+/** Plan 3.4: the rain cloud (7.8) and the ranger toolbox (7.9), cut out of their reference images (v2_ui_cutout.py). */
+const FIX_ART: Partial<Record<EcoTopic, string>> = {
+  fire: asset('art/ui/rain_cloud.webp'), tree: asset('art/ui/toolbox.webp'), water: asset('art/ui/toolbox.webp'),
+  trap: asset('art/ui/toolbox.webp'),
+}
+
 const ECO: Record<EcoTopic, { title: string; text: string; fix: string; Icon: typeof Flame; FixIcon: typeof Sprout }> = {
   tree: { title: '过度砍伐', text: '金合欢是长颈鹿的餐桌，也是花豹藏猎物的树屋。砍掉一棵树，许多动物会失去食物和庇护。', fix: '补种幼苗', Icon: TreePine, FixIcon: Sprout },
   water: { title: '水源污染', text: '旱季的水塘和马拉河是动物的生命线。垃圾和污水会让动物生病，也会伤害河马和鱼。', fix: '净化水源', Icon: Droplets, FixIcon: Droplets },
@@ -144,7 +150,10 @@ function EcoCard({ topic, name }: { topic: EcoTopic; name?: string }) {
       </div>
     </div>
     <p className="mt-3 text-[14px] leading-relaxed">{e.text}</p>
-    {(damaged || topic === 'offroad') && <button className={`btn mt-4 ${topic === 'offroad' ? '' : 'btn-clay'}`} onClick={act}><e.FixIcon size={17} />{e.fix}</button>}
+    {(damaged || topic === 'offroad') && <div className="mt-3 flex items-center gap-3">
+      {topic !== 'offroad' && FIX_ART[topic] && <img src={FIX_ART[topic]} alt="" className="w-16 h-16 object-contain drop-shadow-md -my-1" />}
+      <button className={`btn ${topic === 'offroad' ? '' : 'btn-clay'}`} onClick={act}><e.FixIcon size={17} />{e.fix}</button>
+    </div>}
     {!damaged && topic !== 'offroad' && <div className="mt-4 text-[13px] text-olive-deep font-semibold">已经修复好了，谢谢你！</div>}
   </div>
 }

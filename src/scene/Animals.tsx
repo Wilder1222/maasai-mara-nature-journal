@@ -195,7 +195,7 @@ function fxFor(id: SpeciesId, mood: Mood, at: THREE.Vector3, head: THREE.Vector3
   }
 }
 
-function Animal({ id, spot, herd, perch, src, terrain }: { id: SpeciesId; spot: Spot; herd: Spot[]; perch?: Spot; src: GLTF | null; terrain: Terrain | null }) {
+function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId; spot: Spot; herd: Spot[]; perch?: Spot; src: GLTF | null; terrain: Terrain | null; failed: boolean }) {
   const species = SPECIES_BY_ID[id]
   const instances = useMemo(() => [spot, ...herd].map((s, i) => makeInstance(src, id, s, i * 0.37, i ? `animal_${id}_${i}` : `animal_${id}`)), [src, id, spot, herd])
   const group = useMemo(() => new THREE.Group(), [])
@@ -355,7 +355,8 @@ function Animal({ id, spot, herd, perch, src, terrain }: { id: SpeciesId; spot: 
       <boxGeometry args={[Math.max(0.5, h * 1.1), h * 1.1, Math.max(0.6, h * 1.4)]} />
       <meshBasicMaterial />
     </mesh>
-    {!src && <Html position={[spot.position.x, spot.position.y + Math.max(0.35, h * 0.75), spot.position.z]} center distanceFactor={9} zIndexRange={[20, 0]}>
+    {/* The v1 photo pin, now only if the animal's model failed to load (none shows while it is on its way). */}
+    {!src && failed && <Html position={[spot.position.x, spot.position.y + Math.max(0.35, h * 0.75), spot.position.z]} center distanceFactor={9} zIndexRange={[20, 0]}>
       <button className="animal-pin" onClick={tap} title={species.name}>
         <img src={species.art} alt="" />
         <span>{species.name}</span>
@@ -475,6 +476,7 @@ const NO_HERD: Spot[] = []
 
 export function Animals({ diorama, animals, terrain }: { diorama: Diorama; animals: string[]; terrain: Terrain | null }) {
   const [models, setModels] = useState<Partial<Record<SpeciesId, GLTF>>>({})
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
   useEffect(() => {
     let alive = true
     const loaded: GLTF[] = []
@@ -485,7 +487,10 @@ export function Animals({ diorama, animals, terrain }: { diorama: Diorama; anima
       g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m?.color) m.color.multiplyScalar(albedo) })
       if (alive) setModels(m => ({ ...m, [id]: g }))
       else disposeObject(g.scene)
-    }).catch(() => {})
+    }).catch(err => {
+      console.warn(`animal model ${id}`, err)
+      if (alive) setFailed(f => new Set(f).add(id))
+    })
     // First screen: the first three stops of the road; the rest follows in road order once the first screen is up.
     const rank = (id: string) => { const i = ROUTE_ORDER.indexOf(id as TileId); return i < 0 ? 99 : i }
     const order = [...animals].sort((a, b) => rank(a) - rank(b))
@@ -497,7 +502,8 @@ export function Animals({ diorama, animals, terrain }: { diorama: Diorama; anima
       const spot = diorama.pois.get(sp.id)
       if (!spot) return null
       return <Animal key={sp.id + (models[sp.id] ? '-m' : '')} id={sp.id} spot={spot} herd={diorama.herds.get(sp.id) ?? NO_HERD}
-        perch={diorama.perches.get(sp.id)} src={models[sp.id] ?? null} terrain={terrain} />
+        perch={diorama.perches.get(sp.id)} src={models[sp.id] ?? null} terrain={terrain}
+        failed={failed.has(sp.id) || !animals.includes(sp.id)} />
     })}
   </>
 }
