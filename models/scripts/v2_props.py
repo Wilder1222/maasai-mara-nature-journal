@@ -30,25 +30,25 @@ SHORTS = ['acacia', 'kopje', 'termite', 'tent', 'campfire', 'stump', 'snare', 's
 # contact radius (lowest ground within it decides z), sink below that
 PLACE = [
     # 4.2 清泉林地: four acacias around the spring (k-means of the stripped canopy footprint)
-    ('tree_elephant_1', 'acacia', 'elephant', -4.51, 6.86, 1.35, 20, 0.15, 0.03),
+    ('tree_elephant_1', 'acacia', 'elephant', -5.60, 7.45, 1.35, 20, 0.15, 0.03),
     ('tree_elephant_2', 'acacia', 'elephant', -8.75, 6.30, 1.30, 110, 0.15, 0.03),
     ('tree_elephant_3', 'acacia', 'elephant', -5.55, 8.90, 1.55, 200, 0.15, 0.03),
     ('tree_elephant_4', 'acacia', 'elephant', -8.55, 8.65, 1.40, 290, 0.15, 0.03),
     # 4.6 高冠草原: tall umbrella acacias, the giraffe's table
     ('tree_giraffe_1', 'acacia', 'giraffe', -1.32, 5.48, (1.25, 1.75), 45, 0.15, 0.03),
     ('tree_giraffe_2', 'acacia', 'giraffe', -0.37, 4.60, (1.10, 1.55), 160, 0.15, 0.03),
-    ('tree_giraffe_3', 'acacia', 'giraffe', 2.85, 5.66, (1.35, 1.80), 250, 0.15, 0.03),
+    ('tree_giraffe_3', 'acacia', 'giraffe', 2.20, 5.60, (1.35, 1.80), 250, 0.15, 0.03),
     ('tree_giraffe_4', 'acacia', 'giraffe', -2.33, 9.00, (1.00, 1.40), 330, 0.15, 0.03),
     # 4.4 红土荆棘灌木: one low thorn tree
     ('tree_rhino_1', 'acacia', 'rhino', 2.45, -2.47, (1.05, 0.80), 70, 0.15, 0.03),
     # 4.1 雪山山麓: the leopard's old baobab and two acacias on the foothills
-    ('baobab_leopard', 'baobab', 'leopard', 4.56, 5.89, 1.0, 30, 0.45, 0.05),
+    ('baobab_leopard', 'baobab', 'leopard', 5.45, 6.25, 1.0, 30, 0.45, 0.05),
     ('tree_leopard_1', 'acacia', 'leopard', 7.90, 5.26, 1.15, 140, 0.15, 0.03),
     ('tree_leopard_2', 'acacia', 'leopard', 4.59, 8.48, 1.25, 260, 0.15, 0.03),
     # 4.3 狮岩: the granite kopje (squashed so it does not hide the plates behind it)
-    ('rock_lion', 'kopje', 'lion', -0.40, 1.75, (2.15, 1.6), 15, 1.5, 0.12),
+    ('rock_lion', 'kopje', 'lion', -0.60, 2.00, (1.75, 1.45), 15, 1.3, 0.12),
     # 4.8 白蚁丘草坡: one tall mound (the cheetah's lookout) and two small ones
-    ('mound_cheetah_1', 'termite', 'cheetah', -0.62, -5.76, 1.0, 0, 0.45, 0.06),
+    ('mound_cheetah_1', 'termite', 'cheetah', -0.30, -4.95, 1.0, 0, 0.45, 0.06),
     ('mound_cheetah_2', 'termite', 'cheetah', 0.41, -8.50, 0.62, 120, 0.3, 0.05),
     ('mound_cheetah_3', 'termite', 'cheetah', -1.90, -8.34, 0.72, 230, 0.3, 0.05),
     # 4.10 camp on the river bend: two canvas tents facing the campfire, and the sign
@@ -469,3 +469,411 @@ def build_props(place_list=None):
         o, relief, wet = place(spec, gbvh, wbvh, coll)
         report.append((o.name, round(o.location.z, 3), round(relief, 3), wet))
     return report
+
+
+# ------------------------------------------------------------------------------------------ animal stand-ins
+# Animals.tsx HEIGHT (board units); the M1 static animals stand in for the rigged ones (M4) in the renders.
+HEIGHT = {'elephant': 0.95, 'giraffe': 1.5, 'lion': 0.45, 'rhino': 0.56, 'leopard': 0.36, 'zebra': 0.5,
+          'cheetah': 0.38, 'hippo': 0.42, 'buffalo': 0.5, 'wildebeest': 0.48}
+STAGE_SRC, STAGE = 'ANIM_SRC', 'ANIMALS_STAGE'
+
+
+def stage_animals():
+    """Linked duplicates of <sp>_lo.glb (feet at z = 0, facing -Y) on every poi_ / herd_ Empty in POINTS,
+    scaled to the app's height. Render stand-ins only: not exported, M4 swaps in the rigged animals."""
+    import re
+    src = ensure_coll(STAGE_SRC, hide=True)
+    for sp in HEIGHT:
+        if bpy.data.objects.get(sp + '_lo'):
+            continue
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=os.path.join(WORK, sp, sp + '_lo.glb'))
+        for o in set(bpy.data.objects) - before:
+            for c in list(o.users_collection):
+                c.objects.unlink(o)
+            src.objects.link(o)
+    st = ensure_coll(STAGE)
+    for o in list(st.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    made = {}
+    for e in sorted(bpy.data.collections['POINTS'].objects, key=lambda o: o.name):
+        m = re.match(r'^(poi|herd)_([a-z]+)', e.name)
+        if not m or m.group(2) not in HEIGHT:
+            continue
+        sp = m.group(2)
+        s = bpy.data.objects[sp + '_lo']
+        z = np.empty(len(s.data.vertices) * 3)
+        s.data.vertices.foreach_get('co', z)
+        z = z.reshape(-1, 3)[:, 2]
+        k = HEIGHT[sp] * e.scale.x / float(z.max() - z.min())
+        o = bpy.data.objects.new('stage_' + e.name, s.data)
+        st.objects.link(o)
+        o.location = e.location
+        o.rotation_euler = (0.0, 0.0, e.rotation_euler.z)
+        o.scale = (k, k, k)
+        made[sp] = made.get(sp, 0) + 1
+    return made
+
+
+# -------------------------------------------------------------------------- P1 extras and the grass tuft
+JEEP_H, BALLOON_H, SNARE_H = 0.6, 2.0, 0.3        # board heights (m)
+BALLOON_AT = (6.5, 3.0, 5.0)                      # over the wildebeest plain, in the sky of the HOME view
+# 方案 2.4: snares turn up at the edges of the rhino and elephant plates. Hints, snapped by snare_spot().
+SNARES = [('trap_rhino_1', 'rhino', (-3.9, -1.4)), ('trap_rhino_2', 'rhino', (-1.9, 0.3)),
+          ('trap_elephant_1', 'elephant', (-3.3, 6.6))]
+GRASS_HAZARD = ('grass_zebra', 'zebra', (-6.0, -5.9))   # 草甸野火: the meadow patch beside the zebras
+GOLD = ('#5e4a22', '#b08a3e', '#e2c982')          # tuft root, middle, tip (sRGB)
+TUFT_DENSITY = {'zebra': 1.0, 'giraffe': 1.0, 'elephant': 0.9, 'lion': 0.8, 'wildebeest': 0.7,
+                'leopard': 0.6, 'hippo': 0.6, 'rhino': 0.25, 'cheetah': 0.25, 'buffalo': 0.15}
+SCATTER = 'SCATTER'
+
+
+def _lin(h):
+    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+
+
+def _fresh(name):
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    bsdf = nt.nodes.new('ShaderNodeBsdfPrincipled')
+    nt.links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
+    bsdf.inputs['Roughness'].default_value = 0.85
+    bsdf.inputs['Metallic'].default_value = 0.0
+    m.use_backface_culling = False
+    return m, nt, bsdf
+
+
+def tuft_materials():
+    """MAT_grass_tuft: the vertex colour only (what the glTF carries, COLOR_0). MAT_grass_tuft_scene: the same
+    times the object colour, so every placed tuft takes the tint of the ground under it in the renders
+    (the app gets the same tint per instance from scatter.bin)."""
+    m, nt, bsdf = _fresh('MAT_grass_tuft')
+    vc = nt.nodes.new('ShaderNodeVertexColor')
+    vc.layer_name = 'Col'
+    nt.links.new(vc.outputs['Color'], bsdf.inputs['Base Color'])
+    s, nt, bsdf = _fresh('MAT_grass_tuft_scene')
+    vc = nt.nodes.new('ShaderNodeVertexColor')
+    vc.layer_name = 'Col'
+    oi = nt.nodes.new('ShaderNodeObjectInfo')
+    mix = nt.nodes.new('ShaderNodeMix')
+    mix.data_type, mix.blend_type = 'RGBA', 'MULTIPLY'
+    mix.inputs['Factor'].default_value = 1.0
+    nt.links.new(vc.outputs['Color'], mix.inputs['A'])
+    nt.links.new(oi.outputs['Color'], mix.inputs['B'])
+    nt.links.new(mix.outputs['Result'], bsdf.inputs['Base Color'])
+    return m, s
+
+
+def make_tuft(name='SM_Grass_tuft', blades=50, seed=3):
+    """The Blender low-poly grass tuft (方案 8.1 / 9.4: one ~300-tri tuft, InstancedMesh in the app): 50 curved
+    blades of 3 quads, root-to-tip vertex colour 'Col', normals bent upwards so the thin blades light like a
+    tuft, origin at the root, about 0.2 m tall. Named SM_Grass_* so the app's wind sway picks it up."""
+    import random
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    col = bm.loops.layers.float_color.new('Col')
+    root, mid, tip = (Vector(_lin(h)) for h in GOLD)
+    for _ in range(blades):
+        ang = rng.uniform(0, math.tau)
+        lean = rng.uniform(0.15, 0.6)
+        h = rng.uniform(0.09, 0.21)
+        jit = rng.uniform(0.85, 1.12)
+        dx, dy = math.cos(ang), math.sin(ang)
+        r0 = rng.uniform(0, 0.055)
+        base = Vector((dx * r0, dy * r0, 0))
+        side = Vector((-dy, dx, 0))
+        rows = []
+        for s in range(4):
+            t = s / 3
+            off = h * (math.sin(lean) * t + 0.22 * t * t)
+            p = base + Vector((dx * off, dy * off, h * t * (1 - 0.18 * t * t)))
+            w = 0.008 * (1 - 0.9 * t)
+            rows.append((bm.verts.new(p - side * w), bm.verts.new(p + side * w), t))
+        for k in range(3):
+            (a0, b0, t0), (a1, b1, t1) = rows[k], rows[k + 1]
+            f = bm.faces.new((a0, b0, b1, a1))
+            for loop in f.loops:
+                t = t0 if loop.vert in (a0, b0) else t1
+                c = root.lerp(mid, min(1.0, t / 0.6)) if t < 0.6 else mid.lerp(tip, (t - 0.6) / 0.4)
+                loop[col] = (*(c * jit), 1.0)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    me = bpy.data.meshes.get(name) or bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    up = Vector((0, 0, 1))
+    nrm = []
+    for p in me.polygons:
+        n = (p.normal * 0.35 + up).normalized()
+        nrm += [tuple(n)] * len(p.vertices)
+    me.normals_split_custom_set(nrm)
+    me.materials.clear()
+    me.materials.append(tuft_materials()[0])
+    o = bpy.data.objects.get(name) or bpy.data.objects.new(name, me)
+    o.data = me
+    src = ensure_coll(SRC, hide=True)
+    if o.name not in src.objects:
+        for c in list(o.users_collection):
+            c.objects.unlink(o)
+        src.objects.link(o)
+    return o, len(me.polygons)
+
+
+def _scaled(short, height):
+    s = bpy.data.objects[short + '_lo']
+    z = np.empty(len(s.data.vertices) * 3)
+    s.data.vertices.foreach_get('co', z)
+    z = z.reshape(-1, 3)[:, 2]
+    return height / float(z.max() - z.min())
+
+
+def _put(name, short, tile, loc, yaw, k, coll):
+    o = bpy.data.objects.get(name)
+    if o is None:
+        o = bpy.data.objects.new(name, bpy.data.objects[short + '_lo'].data)
+        coll.objects.link(o)
+    o.data = bpy.data.objects[short + '_lo'].data
+    o.location, o.rotation_euler, o.scale = loc, (0.0, 0.0, yaw), (k, k, k)
+    o['prop'], o['tile'] = short, tile
+    return o
+
+
+def animal_mask(v2r, m, pad=0.12):
+    """Cells under the animals (poi_ / herd_ Empties in POINTS) and the ground their reactions cover."""
+    M = np.zeros(m['Z'].shape, dtype=bool)
+    for e in bpy.data.collections['POINTS'].objects:
+        kind, _, t = e.name.partition('_')
+        t = t.split('_')[0]
+        if kind not in ('poi', 'herd') or t not in v2r['ANIMAL']:
+            continue
+        h, r, reach, mk = v2r['ANIMAL'][t]
+        a = e.rotation_euler.z
+        f = np.array([math.sin(a), -math.cos(a)])
+        r *= e.scale.x
+        if kind == 'herd' and t not in v2r['HERD_MOVES']:
+            reach = 0.0
+        M[v2r['cells_near'](m, v2r['reach_pts'](e.location[:2], f, reach, mk), r + pad)] = True
+    return M
+
+
+def snare_spot(v2r, m, pl, tile, hint, avoid, snap=0.7):
+    """Cell near hint on the tile's plate: 0.15-0.6 m in from its edge, 0.55-1.6 m from the road centre,
+    clear of props, water, animals; flat."""
+    pi = m['plates'].index(f'plate_{tile}_top')
+    res = m['res']
+    ds = v2r['dist_to'](m['seam'], int(round(0.8 / res)) + 1) * res
+    best = None
+    for p in v2r['_cands'](m, np.asarray(hint, float), 0.0, snap):
+        j, i = v2r['cell_of'](m, p)
+        fp = v2r['cells_near'](m, [p], 0.14)
+        if np.any(m['P'][fp] != pi) or np.any(m['props'][fp]) or np.any(m['water'][fp]) or np.any(avoid[fp]):
+            continue
+        if not 0.15 <= ds[j, i] <= 0.6 or m['slope'][j, i] > 0.35:
+            continue
+        dr = float(np.min(np.linalg.norm(pl['line'] - p, axis=1)))
+        if not 0.55 <= dr <= 1.6:
+            continue
+        sc = abs(ds[j, i] - 0.3) + 0.5 * abs(dr - 0.9) + float(np.linalg.norm(p - np.asarray(hint)))
+        if best is None or sc < best[0]:
+            best = (sc, p)
+    return None if best is None else best[1]
+
+
+def place_extras(v2r, m, pl):
+    """The P1 props not placed yet: the jeep at the camp stop facing down the road, the balloon in the sky,
+    the hidden snares (trap_*). Returns a report."""
+    import_sources()
+    coll = ensure_coll(COLL)
+    gbvh = plate_bvh()
+    rep = {}
+    st = bpy.data.objects['stop_camp']
+    o = _put('jeep', 'jeep', 'camp', st.location, st.rotation_euler.z, _scaled('jeep', JEEP_H), coll)
+    rep['jeep'] = tuple(round(v, 3) for v in o.location)
+    o = _put('balloon', 'balloon', 'camp', BALLOON_AT, math.radians(20), _scaled('balloon', BALLOON_H), coll)
+    rep['balloon'] = BALLOON_AT
+    avoid = animal_mask(v2r, m)
+    k = _scaled('snare', SNARE_H)
+    for name, tile, hint in SNARES:
+        p = snare_spot(v2r, m, pl, tile, hint, avoid)
+        if p is None:
+            rep[name] = None
+            continue
+        z = ground_z(gbvh, p[0], p[1])
+        yaw = math.atan2(p[0] - hint[0], -(p[1] - hint[1])) if np.linalg.norm(p - np.asarray(hint)) > 0.05 else 0.0
+        _put(name, 'snare', tile, (float(p[0]), float(p[1]), z - 0.01), yaw, k, coll)
+        rep[name] = (round(float(p[0]), 2), round(float(p[1]), 2))
+        avoid[v2r['cells_near'](m, [p], 0.4)] = True
+    return rep
+
+
+def _tufts_mesh(name, pts, origin):
+    """One mesh of several tufts (a clickable meadow patch): the tuft copied to pts (x, y, z, yaw, scale),
+    relative to origin (the object's location)."""
+    src = bpy.data.objects['SM_Grass_tuft'].data
+    bm = bmesh.new()
+    ox, oy, oz = origin
+    for x, y, z, yaw, s in pts:
+        tmp = bmesh.new()
+        tmp.from_mesh(src)
+        bmesh.ops.transform(tmp, matrix=Matrix.Translation((x - ox, y - oy, z - oz)) @ Matrix.Rotation(yaw, 4, 'Z')
+                            @ Matrix.Scale(s, 4), verts=tmp.verts[:])
+        me_t = bpy.data.meshes.new('_tmp_tuft')
+        tmp.to_mesh(me_t)
+        tmp.free()
+        bm.from_mesh(me_t)
+        bpy.data.meshes.remove(me_t)
+    me = bpy.data.meshes.get(name) or bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.clear()
+    me.materials.append(bpy.data.materials['MAT_grass_tuft'])
+    return me
+
+
+def scatter_tufts(v2r, m, pl, ti=None, n=260, seed=11, attempts=20000):
+    """Grass tufts (linked duplicates of SM_Grass_tuft in SCATTER): rings round the prop bases, a fringe along
+    the road edges, then the open grassland by plate density; tinted by the ground colour under each one.
+    Off the road, water, seams, steep or snowy ground, the snares and the animals' spots and reactions.
+    Also builds grass_zebra, the meadow patch the fire hazard uses. Returns counts."""
+    from mathutils.kdtree import KDTree
+    import random
+    rng = random.Random(seed)
+    tuft, tris = make_tuft()
+    scene_mat = bpy.data.materials['MAT_grass_tuft_scene']
+    ti = ti or v2r['top_index']()
+    soil = v2r['Soil'](ti)
+    res = m['res']
+    ds = v2r['dist_to'](m['seam'], 3) * res
+    avoid = animal_mask(v2r, m, pad=0.08)
+    for o in bpy.data.collections['PROPS'].objects:
+        if o.name.startswith('trap_'):
+            avoid[v2r['cells_near'](m, [tuple(o.location[:2])], 0.3)] = True
+    kd = KDTree(len(pl['line']))
+    for k, (x, y) in enumerate(pl['line']):
+        kd.insert((x, y, 0.0), k)
+    kd.balance()
+    names = [nm[len('plate_'):-len('_top')] for nm in m['plates']]
+    mid = np.array(_lin(GOLD[1]))
+    placed = []
+    grid = {}
+
+    def ok(x, y, spacing=0.17):
+        if abs(x) > 9.85 or abs(y) > 9.85:
+            return None
+        j, i = v2r['cell_of'](m, (x, y))
+        if m['P'][j, i] < 0 or m['water'][j, i] or m['miss'][j, i] or ds[j, i] < 0.06 or avoid[j, i]:
+            return None
+        if m['slope'][j, i] > 0.4 or kd.find((x, y, 0.0))[2] < ROAD_CLEAR:
+            return None
+        plate = names[m['P'][j, i]]
+        if plate == 'leopard' and m['Z'][j, i] > 2.25:
+            return None
+        gx, gy = int(x // spacing), int(y // spacing)
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                for q in grid.get((gx + a, gy + b), ()):
+                    if (q[0] - x) ** 2 + (q[1] - y) ** 2 < spacing * spacing:
+                        return None
+        h = ground_hit_z(ti, x, y)
+        if h is None:
+            return None
+        return plate, h
+
+    def add(x, y, plate, z, s):
+        placed.append((x, y, z, rng.uniform(0, math.tau), s, plate))
+        grid.setdefault((int(x // 0.17), int(y // 0.17)), []).append((x, y))
+
+    def ground_hit_z(ti_, x, y):
+        h = v2r['ground_hit'](ti_, x, y)
+        return None if h is None else h[0]
+
+    # the meadow fire patch: 7 tufts in a 0.35 m cluster, one object
+    hx, hy = GRASS_HAZARD[2]
+    pts = []
+    for a in range(7):
+        r = 0.0 if a == 0 else rng.uniform(0.12, 0.32)
+        ang = a * math.tau / 6 + rng.uniform(-0.3, 0.3)
+        x, y = hx + r * math.cos(ang), hy + r * math.sin(ang)
+        z = ground_hit_z(ti, x, y)
+        if z is not None:
+            pts.append((x, y, z - 0.005, rng.uniform(0, math.tau), rng.uniform(0.95, 1.35)))
+    coll = ensure_coll(COLL)
+    org = (hx, hy, min(p[2] for p in pts))
+    me = _tufts_mesh(GRASS_HAZARD[0], pts, org)
+    g = bpy.data.objects.get(GRASS_HAZARD[0]) or bpy.data.objects.new(GRASS_HAZARD[0], me)
+    g.data = me
+    g.location = org
+    if g.name not in coll.objects:
+        coll.objects.link(g)
+    g['prop'], g['tile'] = 'grass', GRASS_HAZARD[1]
+    for x, y, _, _, _ in pts:
+        grid.setdefault((int(x // 0.17), int(y // 0.17)), []).append((x, y))
+    avoid[v2r['cells_near'](m, [(hx, hy)], 0.55)] = True
+    # 1. rings round the prop bases (trunk, mound, rock and deck feet)
+    for o in bpy.data.collections['PROPS'].objects:
+        if o.get('prop') in ('balloon', 'jeep', 'snare', 'grass') or o.type != 'MESH':
+            continue
+        co = np.array([o.matrix_world @ v.co for v in o.data.vertices])
+        z0 = co[:, 2].min()
+        low = co[co[:, 2] < z0 + 0.12]
+        R = float(np.percentile(np.hypot(low[:, 0] - o.location.x, low[:, 1] - o.location.y), 90))
+        k = int(np.clip(round(math.tau * R / 0.45), 3, 7))
+        for a in range(k):
+            ang = (a + rng.uniform(-0.3, 0.3)) * math.tau / k
+            rr = R * rng.uniform(0.92, 1.18) + 0.03
+            x, y = o.location.x + rr * math.cos(ang), o.location.y + rr * math.sin(ang)
+            got = ok(x, y, 0.14)
+            if got:
+                add(x, y, got[0], got[1], rng.uniform(0.8, 1.25))
+    n_ring = len(placed)
+    # 2. fringe along the road edges
+    L = pl['line']
+    t, nrm = v2r['frames'](L)
+    for k in range(0, len(L), 9):
+        for sd in (-1, 1):
+            j, i = v2r['cell_of'](m, L[k])
+            dens = TUFT_DENSITY.get(names[m['P'][j, i]], 0.3) if m['P'][j, i] >= 0 else 0
+            if rng.random() > 0.8 * dens:
+                continue
+            off = sd * rng.uniform(0.47, 0.75)
+            x, y = L[k] + nrm[k] * off + t[k] * rng.uniform(-0.15, 0.15)
+            got = ok(float(x), float(y))
+            if got:
+                add(float(x), float(y), got[0], got[1], rng.uniform(0.7, 1.1))
+    n_road = len(placed) - n_ring
+    # 3. open grassland by plate density
+    for _ in range(attempts):
+        if len(placed) >= n:
+            break
+        x, y = rng.uniform(-9.8, 9.8), rng.uniform(-9.8, 9.8)
+        j, i = v2r['cell_of'](m, (x, y))
+        if m['P'][j, i] < 0 or rng.random() > TUFT_DENSITY.get(names[m['P'][j, i]], 0.3):
+            continue
+        got = ok(x, y, 0.3)
+        if got:
+            add(x, y, got[0], got[1], rng.uniform(0.75, 1.3))
+    # objects, tinted by the ground colour (soil / tuft middle colour, softened)
+    sc = ensure_coll(SCATTER)
+    for o in list(sc.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for k, (x, y, z, yaw, s, plate) in enumerate(placed):
+        c = soil.at(x, y)
+        tint = np.clip(1 + 0.75 * ((np.asarray(c) if c is not None else mid) / mid - 1), 0.45, 1.9)
+        o = bpy.data.objects.new(f'tuft_{k:03d}', tuft.data)
+        sc.objects.link(o)
+        o.location, o.rotation_euler, o.scale = (x, y, z - 0.005), (0, 0, yaw), (s, s, s)
+        o.color = (*tint, 1.0)
+        o.material_slots[0].link = 'OBJECT'
+        o.material_slots[0].material = scene_mat
+    gz = bpy.data.objects[GRASS_HAZARD[0]]
+    if gz.material_slots:
+        gz.material_slots[0].link = 'DATA'
+    return dict(tuft_tris=tris, rings=n_ring, road=n_road, open=len(placed) - n_ring - n_road, total=len(placed),
+                hazard_tufts=len(pts))
+
+
+ROAD_CLEAR = 0.44    # tufts start just past the road's feathered edge (ROAD_W / 2 + FEATHER = 0.42)
