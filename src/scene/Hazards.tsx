@@ -5,6 +5,7 @@ import type { HazardNode } from './parse'
 import { spawnEffect } from './runtime'
 import { repairModel } from './board'
 import { useGame } from '../store/game'
+import { FlameCard } from './Flames'
 
 const easeOutBack = (x: number) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2
 
@@ -210,7 +211,7 @@ function FireFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
         c.scale.set(f.s * k, f.s * k * flick, f.s * k)
       })
     }
-    if (light.current) light.current.intensity = 5 * k * (1 + 0.15 * Math.sin(clock.elapsedTime * 14))
+    if (light.current) light.current.intensity = 3 * k * (1 + 0.15 * Math.sin(clock.elapsedTime * 14))
     if (damaged) {
       smokeClock.current += dt
       if (smokeClock.current > 1.2) { smokeClock.current = 0; spawnEffect({ kind: 'smoke', position: h.top, color: '#5f5953', count: 8, size: 0.08, duration: 2.6 }) }
@@ -218,12 +219,11 @@ function FireFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
   })
   return <group position={[h.center.x, h.top.y - (camp ? 0.05 : 0.08), h.center.z]}>
     <group ref={group} visible={false}>
-      {flames.map((f, i) => <group key={i} position={[f.x, 0, f.z]}>
-        <mesh position-y={0.11}><coneGeometry args={[0.065, 0.24, 7]} /><meshBasicMaterial color="#ff8a32" toneMapped={false} transparent opacity={0.9} depthWrite={false} /></mesh>
-        <mesh position-y={0.07}><coneGeometry args={[0.04, 0.14, 7]} /><meshBasicMaterial color="#ffd96e" toneMapped={false} /></mesh>
+      {flames.map((f, i) => <group key={i} position={[f.x, -0.01, f.z]}>
+        <FlameCard width={0.17} height={0.3} seed={i} />
       </group>)}
     </group>
-    <pointLight ref={light} position-y={0.4} color="#ff7a2e" intensity={0} distance={4} decay={1.5} />
+    <pointLight ref={light} position-y={1.0} color="#ff7a2e" intensity={0} distance={4} decay={1.5} />
   </group>
 }
 

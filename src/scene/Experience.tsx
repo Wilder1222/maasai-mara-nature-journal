@@ -16,7 +16,7 @@ export function Experience() {
     <Atmosphere period={period} bounds={data?.diorama.bounds ?? null} campfire={data?.diorama.campfire ?? null} />
     <CameraRig data={data} />
     {data && <World data={data}>
-      <Animals diorama={data.diorama} animals={animals} />
+      <Animals diorama={data.diorama} animals={animals} terrain={data.terrain} />
       <Jeep route={data.route} model={data.diorama.jeep} />
     </World>}
     {data && <Trail route={data.route} />}

@@ -7,9 +7,10 @@ import { batchStatics, type BatchReport } from './batch'
 import { createWaveField, type WaveField } from './gpu/waves'
 import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, type SwayKind } from './gpu/materials'
 import { postTarget, renderGate } from './PostFX'
-import { gltfLoader, animalTaps, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
+import { gltfLoader, animalTaps, animalWhere, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
 import { loadBoard, loadManifest, loadMore, type Manifest } from './board'
+import { Terrain, tilePieces } from './terrain'
 import { useGame } from '../store/game'
 import { asset } from '../asset'
 import { sfx } from '../audio/sound'
@@ -26,6 +27,8 @@ export interface WorldData {
   manifest: Manifest
   /** 1: first screen is up; 2: background props and scatter are in too. */
   stage: 1 | 2
+  /** Plates as a height field with obstacles, for the roaming animals. */
+  terrain: Terrain
 }
 
 /** A/B switch for the optimisations: ?sc=off turns all off, ?sc=-leaf,-batch turns single ones off. */
@@ -62,6 +65,9 @@ export function useWorld() {
       const diorama = parseDiorama(board.root)
       if (board.routePoints && board.routePoints.length > 1) diorama.routePoints = board.routePoints
       const route = new Route(diorama.routePoints, diorama)
+      // Before the batching below merges the props, so each prop still has its own footprint.
+      const terrain = new Terrain(diorama.root)
+      terrain.addObstacles(tilePieces(diorama.root))
       const batches = componentOn('batch')
         ? batchStatics(diorama.root, (g, m) => { if (isLeaf(m)) addLeafTop(g) })
         : { meshes: 0, batches: 0, triangles: 0 }
@@ -69,12 +75,13 @@ export function useWorld() {
       applyShaderComponents(diorama.root, waves)
       useGame.getState().registerHazards(diorama.hazards.map(h => ({ name: h.name, kind: h.kind, tile: h.tile, damaged: false })))
       setStatus('loading', '准备着色器…')
-      const base: WorldData = { diorama, route, scatter: null, waves, batches, manifest, stage: 1 }
+      const base: WorldData = { diorama, route, scatter: null, waves, batches, manifest, stage: 1, terrain }
       setData(base)
       // Stage 2, in the background: the other props (their hazards join the game), then the grass.
       const more = split ? await loadMore(diorama.root, manifest.props ?? []).catch(() => []) : []
       if (!alive) return
       if (more.length) {
+        terrain.addObstacles(more)
         const fresh = parseDiorama(diorama.root)
         const known = new Set(diorama.hazards.map(h => h.name))
         diorama.hazards.push(...fresh.hazards.filter(h => !known.has(h.name)))
@@ -390,13 +397,25 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
         if (root instanceof THREE.Scene) root.background = soloState.background
         return true
       },
+      /** Hazard names and kinds, and the same as a hazard going wrong (wildfire, felled tree, ...). */
+      hazards() { return Object.values(useGame.getState().hazards).map(h => `${h.kind}:${h.name}${h.damaged ? '*' : ''}`) },
+      damage(name: string) { useGame.getState().damage(name); return useGame.getState().hazards[name]?.damaged ?? false },
       /** Same as tapping the animal. */
       tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
+      /** World position of each species' lead animal now (they roam), and how far it is from its spot. */
+      animals() {
+        const out: Record<string, number[]> = {}
+        animalWhere.forEach((p, id) => {
+          const s = diorama.pois.get(id as never)?.position
+          out[id] = [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), s ? +p.distanceTo(s).toFixed(2) : -1]
+        })
+        return out
+      },
       /** Screen position of an animal's main spot. */
       where(id: string) {
-        const s = diorama.pois.get(id as never)
+        const s = animalWhere.get(id) ?? diorama.pois.get(id as never)?.position
         if (!s) return null
-        const p = s.position.clone().project(camera)
+        const p = s.clone().project(camera)
         return { x: Math.round(((p.x + 1) / 2) * size.width), y: Math.round(((1 - p.y) / 2) * size.height) }
       },
       state() {

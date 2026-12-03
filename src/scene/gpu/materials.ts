@@ -219,8 +219,9 @@ export function flameMaterial(seed: number) {
   const s = float(seed)
   const p = uv()
   const t = time.mul(0.55)
-  const n1 = texture(g, vec2(p.x.mul(0.55).add(s.mul(0.37)), p.y.mul(0.45).sub(t).add(s.mul(0.11)))).r
-  const n2 = texture(g, vec2(p.x.mul(1.1).add(s.mul(0.71)), p.y.mul(0.9).sub(t.mul(1.9)))).g
+  // Only the coarse fBm channel: the fine one drew a hatch of streaks through the flame.
+  const n1 = texture(g, vec2(p.x.mul(0.45).add(s.mul(0.37)), p.y.mul(0.35).sub(t).add(s.mul(0.11)))).r
+  const n2 = texture(g, vec2(p.x.mul(0.8).add(s.mul(0.71)).add(0.37), p.y.mul(0.6).sub(t.mul(1.7)))).r
   const n = n1.mul(0.6).add(n2.mul(0.4)).sub(0.5)
   const y = p.y
   const x = p.x.sub(0.5).add(n.mul(0.42).mul(y))
@@ -230,8 +231,10 @@ export function flameMaterial(seed: number) {
   const foot = smoothstep(0.0, 0.07, y)
   const a = body.mul(tongues).mul(foot).clamp(0, 1)
   const heat = a.mul(float(1).sub(y.mul(0.6)))
-  const deep = mix(vec3(0.9, 0.22, 0.04), vec3(1.0, 0.56, 0.14), smoothstep(0.08, 0.42, heat))
-  m.colorNode = mix(deep, vec3(1.0, 0.93, 0.66), smoothstep(0.5, 0.88, heat)).mul(FLAME.glow)
-  m.opacityNode = a
+  // Saturated core: AgX turns anything near white into white, and the flames then read as smoke.
+  const deep = mix(vec3(0.9, 0.18, 0.02), vec3(1.0, 0.45, 0.07), smoothstep(0.08, 0.42, heat))
+  m.colorNode = mix(deep, vec3(1.0, 0.8, 0.35), smoothstep(0.5, 0.9, heat)).mul(FLAME.glow)
+  // A solid body with soft rims; a linear alpha left the flame a pale wisp over the ash.
+  m.opacityNode = a.pow(0.6)
   return m
 }

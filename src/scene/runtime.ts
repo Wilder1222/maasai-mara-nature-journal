@@ -51,6 +51,9 @@ export function onEffect(l: Listener) { listeners.add(l); return () => { listene
 /** Tap handlers registered by each animal so the scene-level click router can reach them. */
 export const animalTaps = new Map<string, () => void>()
 
+/** Where each species' lead animal is now (it roams its plate), for the camera and the debug helpers. */
+export const animalWhere = new Map<string, THREE.Vector3>()
+
 export type PickTag =
   | { kind: 'animal'; id: string }
   | { kind: 'hazard'; name: string }

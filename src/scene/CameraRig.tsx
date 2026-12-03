@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CameraControls } from '@react-three/drei'
 import * as THREE from 'three'
 import type CameraControlsImpl from 'camera-controls'
-import { jeepState } from './runtime'
+import { animalWhere, jeepState } from './runtime'
 import { useGame } from '../store/game'
 import type { WorldData } from './World'
 
@@ -79,8 +79,10 @@ export function CameraRig({ data }: { data: WorldData | null }) {
     const stopS = data.route.stops.get(at)
     if (!poi || stopS === undefined) return
     const stop = data.route.at(stopS, new THREE.Vector3())
-    const look = poi.position.clone().lerp(stop, 0.4).setY(Math.max(poi.position.y, stop.y) + 0.3)
-    const dir = stop.clone().sub(poi.position).setY(0)
+    // The animal roams its plate: frame where it is now, not its spot.
+    const animal = animalWhere.get(at) ?? poi.position
+    const look = animal.clone().lerp(stop, 0.4).setY(Math.max(animal.y, stop.y) + 0.3)
+    const dir = stop.clone().sub(animal).setY(0)
     const span = dir.length()
     if (span < 0.1) dir.set(-0.6, 0, 1)
     dir.normalize()

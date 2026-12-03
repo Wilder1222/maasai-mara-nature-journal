@@ -4,8 +4,9 @@ import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { PMREMGenerator, type WebGPURenderer } from 'three/webgpu'
 import type { Period } from '../store/game'
-import { WIND } from './gpu/materials'
-import { LOOK } from './look'
+import { FLAME, WIND } from './gpu/materials'
+import { LOOK, NIGHT_LIGHTS } from './look'
+import { FlameCard } from './Flames'
 
 interface Look {
   top: string; bottom: string; fog: string
@@ -16,14 +17,17 @@ interface Look {
   wind: number
   /** Backdrop brightness (linear multiplier on top/bottom); day looks lift it to the art's cream backdrop. */
   backdrop?: number
+  /** Emission of the props' night lights (look.ts NIGHT_LIGHTS) and brightness of the shader flames. */
+  lights: number
+  flame: number
 }
 
 export const LOOKS: Record<Period, Look> = {
   // Day backdrops: #ffe6be x2 shows as rgb(241,225,203) after AgX and the grade; the art's backdrop is rgb(240,224,199).
-  morning: { top: '#f3dcc0', bottom: '#ffe6be', backdrop: 2, fog: '#efe3d2', sun: '#ffd9ad', sunPower: 3.0, sunDir: [14, 11, 9], sky: '#fff1dc', ground: '#a08a68', hemi: 0.9, env: 0.55, fill: '#bcd2ff', fillPower: 0.35, wind: 0.75 },
-  noon: { top: '#e9efe9', bottom: '#ffe6be', backdrop: 2, fog: '#f1ede2', sun: '#fff4dc', sunPower: 3.4, sunDir: [4, 22, 6], sky: '#f7f6ee', ground: '#b3a07c', hemi: 1.0, env: 0.7, fill: '#cfe0ff', fillPower: 0.3, wind: 1.0 },
-  dusk: { top: '#d99a7c', bottom: '#f1cfae', fog: '#e7bf9f', sun: '#ff9a57', sunPower: 3.1, sunDir: [-15, 6.5, -4], sky: '#ffc59a', ground: '#7b5a52', hemi: 0.75, env: 0.45, fill: '#8f8fd8', fillPower: 0.45, wind: 1.25 },
-  night: { top: '#101828', bottom: '#2a3550', fog: '#1f2a40', sun: '#b9ccff', sunPower: 0.75, sunDir: [-8, 16, -10], sky: '#5c6f9c', ground: '#2c2c3a', hemi: 0.55, env: 0.18, fill: '#6f80c8', fillPower: 0.25, wind: 0.45 },
+  morning: { top: '#f3dcc0', bottom: '#ffe6be', backdrop: 2, fog: '#efe3d2', sun: '#ffd9ad', sunPower: 3.0, sunDir: [14, 11, 9], sky: '#fff1dc', ground: '#a08a68', hemi: 0.9, env: 0.55, fill: '#bcd2ff', fillPower: 0.35, wind: 0.75, lights: 0, flame: 2.2 },
+  noon: { top: '#e9efe9', bottom: '#ffe6be', backdrop: 2, fog: '#f1ede2', sun: '#fff4dc', sunPower: 3.4, sunDir: [4, 22, 6], sky: '#f7f6ee', ground: '#b3a07c', hemi: 1.0, env: 0.7, fill: '#cfe0ff', fillPower: 0.3, wind: 1.0, lights: 0, flame: 2.1 },
+  dusk: { top: '#d99a7c', bottom: '#f1cfae', fog: '#e7bf9f', sun: '#ff9a57', sunPower: 3.1, sunDir: [-15, 6.5, -4], sky: '#ffc59a', ground: '#7b5a52', hemi: 0.75, env: 0.45, fill: '#8f8fd8', fillPower: 0.45, wind: 1.25, lights: 0.8, flame: 2.4 },
+  night: { top: '#101828', bottom: '#2a3550', fog: '#1f2a40', sun: '#b9ccff', sunPower: 0.75, sunDir: [-8, 16, -10], sky: '#5c6f9c', ground: '#2c2c3a', hemi: 0.55, env: 0.18, fill: '#6f80c8', fillPower: 0.25, wind: 0.45, lights: 2.0, flame: 2.6 },
 }
 
 function Backdrop({ look }: { look: Look }) {
@@ -100,19 +104,17 @@ function Campfire({ at, night }: { at: THREE.Vector3; night: boolean }) {
   const flames = useRef<THREE.Group>(null)
   useFrame(({ clock }) => {
     const t = clock.elapsedTime
-    if (light.current) light.current.intensity = (night ? 7 : 1.4) * (1 + 0.12 * Math.sin(t * 13) + 0.08 * Math.sin(t * 7.3))
-    flames.current?.children.forEach((c, i) => {
-      c.scale.set(1, 0.85 + 0.25 * Math.sin(t * (9 + i * 2.3) + i), 1)
-      c.rotation.y = t * (0.6 + i * 0.2)
-    })
+    if (light.current) light.current.intensity = (night ? 5 : 1.4) * (1 + 0.12 * Math.sin(t * 13) + 0.08 * Math.sin(t * 7.3))
+    flames.current?.children.forEach((c, i) => { c.scale.set(1, 0.85 + 0.22 * Math.sin(t * (7 + i * 2.3) + i), 1) })
   })
+  // Shader flames (Flames.tsx) on the ash mound that closes the hearth of the Hyper3D campfire.
   return <group position={at}>
-    <group ref={flames} position-y={0.04}>
-      <mesh position-y={0.09}><coneGeometry args={[0.07, 0.2, 7]} /><meshBasicMaterial color="#ff9a3c" toneMapped={false} transparent opacity={0.92} /></mesh>
-      <mesh position={[0.03, 0.06, 0.02]}><coneGeometry args={[0.045, 0.13, 7]} /><meshBasicMaterial color="#ffd36b" toneMapped={false} /></mesh>
-      <mesh position={[-0.03, 0.05, -0.02]}><coneGeometry args={[0.04, 0.11, 7]} /><meshBasicMaterial color="#ffc24f" toneMapped={false} /></mesh>
+    <group ref={flames} position-y={0.02}>
+      <group><FlameCard width={0.36} height={0.58} seed={0} /></group>
+      <group position={[0.06, 0, 0.035]}><FlameCard width={0.2} height={0.34} seed={1} /></group>
+      <group position={[-0.06, 0, -0.03]}><FlameCard width={0.18} height={0.3} seed={2} /></group>
     </group>
-    <pointLight ref={light} position-y={0.25} color="#ff9440" distance={3.2} decay={1.6} />
+    <pointLight ref={light} position-y={0.7} color="#ff9440" distance={3.2} decay={1.6} />
   </group>
 }
 
@@ -124,6 +126,7 @@ export function Atmosphere({ period, bounds, campfire }: { period: Period; bound
   const fill = useRef<THREE.DirectionalLight>(null)
   const target = useRef({ look })
   target.current.look = look
+  const glow = useRef(look.lights)
 
   useEffect(() => {
     const pmrem = new PMREMGenerator(gl as unknown as WebGPURenderer)
@@ -157,6 +160,10 @@ export function Atmosphere({ period, bounds, campfire }: { period: Period; bound
     }
     scene.environmentIntensity += (l.env * LOOK.env - scene.environmentIntensity) * k
     WIND.strength.value += (l.wind - WIND.strength.value) * k
+    FLAME.glow.value += (l.flame - FLAME.glow.value) * k
+    glow.current += (l.lights - glow.current) * k
+    // Embers glow whenever the campfire burns; windows, lamps and the burner only after dusk.
+    for (const m of NIGHT_LIGHTS) m.emissiveIntensity = /fire/i.test(m.name) ? Math.max(glow.current, 0.7) : glow.current
   })
 
   const night = period === 'night'

@@ -36,6 +36,20 @@ export const PLATE_TINT: Record<string, [number, number, number]> = {
 }
 export const plateTint = () => !(debug && q.get('tint') === 'off')
 
+/**
+ * Night lights baked into the props (mat_emissive_<prop> from models/scripts/v2_emissive.py: tent windows
+ * and lanterns, jeep lamps, balloon burner, campfire embers). Loaders register them here and Atmosphere
+ * eases their emission with the time of day (embers keep a daytime glow while the fire burns).
+ */
+export const NIGHT_LIGHTS = new Set<THREE.MeshStandardMaterial>()
+export function registerNightLights(root: THREE.Object3D) {
+  root.traverse(o => {
+    const mat = (o as THREE.Mesh).material
+    for (const m of Array.isArray(mat) ? mat : mat ? [mat] : [])
+      if (/^mat_emissive_/i.test(m.name) && 'emissiveIntensity' in m) NIGHT_LIGHTS.add(m as THREE.MeshStandardMaterial)
+  })
+}
+
 export const LOOK = {
   toneMapping: (debug && TONE[q.get('tm') ?? '']) || THREE.AgXToneMapping,
   exposure: num('exp', 0.95),

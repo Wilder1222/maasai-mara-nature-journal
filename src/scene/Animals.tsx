@@ -6,7 +6,8 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { SPECIES, SPECIES_BY_ID, type SpeciesId } from '../data/species'
 import type { Diorama, Spot } from './parse'
-import { animalTaps, disposeObject, gltfLoader, spawnEffect } from './runtime'
+import { animalTaps, animalWhere, disposeObject, gltfLoader, spawnEffect } from './runtime'
+import type { Terrain } from './terrain'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
@@ -49,6 +50,16 @@ interface Instance {
   current: ClipKey | null
   /** Set once a charge or step turns round into its walk-back half. */
   backing: boolean
+  /** Roaming: where it is walking to, how long it rests first, and its spot's height above the ground. */
+  roam: { target: THREE.Vector3 | null; wait: number; lift: number }
+}
+
+/** Roaming: walking speed (units/s) and how far from its spot (units) each species wanders; the hippo keeps to the water. */
+const ROAM: Record<SpeciesId, { speed: number; range: number; water?: boolean }> = {
+  elephant: { speed: 0.13, range: 3 }, giraffe: { speed: 0.15, range: 3 }, lion: { speed: 0.12, range: 2.2 },
+  rhino: { speed: 0.11, range: 2.6 }, leopard: { speed: 0.12, range: 1.3 }, zebra: { speed: 0.16, range: 3 },
+  cheetah: { speed: 0.17, range: 3 }, hippo: { speed: 0.06, range: 1.4, water: true }, buffalo: { speed: 0.1, range: 2.4 },
+  wildebeest: { speed: 0.15, range: 3 },
 }
 
 function findClips(mixer: THREE.AnimationMixer, clips: THREE.AnimationClip[]) {
@@ -66,7 +77,8 @@ function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number
   home.rotation.y = spot.yaw
   const pivot = new THREE.Group()
   home.add(pivot)
-  const inst: Instance = { home, pivot, model: new THREE.Group(), mixer: null, actions: {}, phase, current: null, backing: false }
+  const inst: Instance = { home, pivot, model: new THREE.Group(), mixer: null, actions: {}, phase, current: null, backing: false,
+    roam: { target: null, wait: 2 + phase * 9, lift: 0 } }
   if (src) {
     const model = cloneSkinned(src.scene)
     // Skinned bounds are computed through the bones, so their world matrices must be current.
@@ -183,7 +195,7 @@ function fxFor(id: SpeciesId, mood: Mood, at: THREE.Vector3, head: THREE.Vector3
   }
 }
 
-function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; herd: Spot[]; perch?: Spot; src: GLTF | null }) {
+function Animal({ id, spot, herd, perch, src, terrain }: { id: SpeciesId; spot: Spot; herd: Spot[]; perch?: Spot; src: GLTF | null; terrain: Terrain | null }) {
   const species = SPECIES_BY_ID[id]
   const instances = useMemo(() => [spot, ...herd].map((s, i) => makeInstance(src, id, s, i * 0.37, i ? `animal_${id}_${i}` : `animal_${id}`)), [src, id, spot, herd])
   const group = useMemo(() => new THREE.Group(), [])
@@ -194,8 +206,18 @@ function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; her
 
   useEffect(() => {
     instances.forEach(i => group.add(i.home))
-    return () => { instances.forEach(i => { group.remove(i.home); i.mixer?.stopAllAction() }) }
-  }, [group, instances])
+    animalWhere.set(id, instances[0].home.position)
+    return () => { instances.forEach(i => { group.remove(i.home); i.mixer?.stopAllAction() }); animalWhere.delete(id) }
+  }, [group, instances, id])
+  // Each spot's height above the terrain is kept while roaming (the hippo stands deeper than the bed's top).
+  useEffect(() => {
+    if (!terrain) return
+    instances.forEach(i => {
+      const g = terrain.height(i.home.position.x, i.home.position.z)
+      i.roam.lift = g === null ? 0 : THREE.MathUtils.clamp(i.home.position.y - g, -0.3, 0.3)
+    })
+  }, [terrain, instances])
+  const hit = useRef<THREE.Mesh>(null)
   // Clones share geometry and materials with src; Animals disposes those once, on unmount.
 
   const start = (mood: Mood) => {
@@ -208,6 +230,8 @@ function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; her
     // A reaction on the spot lasts as long as its clip, so the clip is not cut off half-way.
     const clip = move.clip && move.clip !== 'walk' ? lead.actions[move.clip]?.getClip() : undefined
     f.dur = move.motion === 'none' && clip ? THREE.MathUtils.clamp(clip.duration, 1.5, 4.5) : move.duration
+    // A reaction starts where the animal stands: it stops roaming first.
+    instances.forEach(i => { i.roam.target = null })
     playOnce(lead, move.clip)
     if (move.herd) instances.slice(1).forEach(i => playOnce(i, move.clip))
     lead.home.updateWorldMatrix(true, false)
@@ -240,6 +264,34 @@ function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; her
     return () => { animalTaps.delete(id) }
   })
 
+  /**
+   * Free roaming on the animal's own plate while nothing else is going on: rest, pick a walkable target,
+   * walk there with the walk clip, rest again. Herd members follow the lead to their own place beside it.
+   */
+  const roamFrame = (t: Terrain, dt: number) => {
+    const lead = instances[0], r = HEIGHT[id] * spot.scale * 0.35, water = !!ROAM[id].water
+    instances.forEach((inst, j) => {
+      const ro = inst.roam
+      if (ro.wait > 0) { ro.wait -= dt; return }
+      if (ro.target) {
+        if (inst.current !== 'walk') crossTo(inst, 'walk', { fade: 0.3 })
+        if (stepRoam(inst, t, id, id, r, dt)) { ro.target = null; ro.wait = 4 + Math.random() * 6; backToIdle(inst) }
+        return
+      }
+      if (j > 0) { ro.wait = 1; return }
+      const tg = pickTarget(t, id, lead.home.position, spot.position, id, r)
+      if (!tg) { ro.wait = 2; return }
+      ro.target = tg
+      instances.slice(1).forEach((m, k) => {
+        if (m.roam.target) return
+        const off = tmp.w.copy(m.home.position).sub(lead.home.position)
+        if (off.length() > 1.2) off.setLength(1.2)
+        const x = tg.x + off.x * 0.85, z = tg.z + off.z * 0.85
+        if (walkable(t, id, m.home.position.x, m.home.position.z, x, z, water, r)) { m.roam.target = new THREE.Vector3(x, 0, z); m.roam.wait = 0.3 * (k + 1) }
+      })
+    })
+  }
+
   // Neighbouring zebras turn to look when the giraffe raises the alarm; fire makes them trot off.
   useEffect(() => {
     if (!alert || id !== 'zebra') return
@@ -258,21 +310,27 @@ function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; her
       f.t += dt
       const k = f.t / f.dur
       const lead = instances[0]
-      applyMotion(lead, move, k, perch, now)
+      applyMotion(lead, move, k, perch, now, terrain)
       turnBack(lead, move, k)
       if (move.herd) instances.slice(1).forEach((inst, j) => {
         const kj = Math.max(0, k - 0.08 * (j + 1))
-        applyMotion(inst, { ...move, distance: (move.distance ?? 0) * 0.8 }, kj, undefined, now)
+        applyMotion(inst, { ...move, distance: (move.distance ?? 0) * 0.8 }, kj, undefined, now, terrain)
         turnBack(inst, move, kj)
       })
       if (id === 'leopard' && move.motion === 'perch' && perch && Math.abs(k - 0.35) < dt / f.dur) {
         spawnEffect({ kind: 'eyes', position: perch.position.clone().setY(perch.position.y + 0.1), duration: 2.6 })
       }
       if (k >= 1) {
-        instances.forEach(inst => { inst.pivot.position.set(0, 0, 0); inst.pivot.rotation.set(0, 0, 0); inst.model.visible = true; backToIdle(inst) })
+        instances.forEach(inst => {
+          inst.pivot.position.set(0, 0, 0); inst.pivot.rotation.set(0, 0, 0); inst.model.visible = true; backToIdle(inst)
+          inst.roam.wait = 3 + Math.random() * 3
+        })
         if (f.phase === 'temperament') { f.phase = 'cooldown'; f.until = now + 3.5 } else f.phase = 'idle'
       }
     } else if (f.phase === 'cooldown' && now > f.until) f.phase = 'idle'
+    if (terrain && f.phase === 'idle' && !look.current) roamFrame(terrain, dt)
+    const lh = instances[0].home
+    if (hit.current) { hit.current.position.set(lh.position.x, lh.position.y + h * 0.5, lh.position.z); hit.current.rotation.y = lh.rotation.y }
     // Idle breathing when the model has no idle clip.
     instances.forEach(inst => {
       if (!inst.actions.idle && f.phase === 'idle') inst.model.scale.y = inst.model.scale.x * (1 + 0.012 * Math.sin(now * 2.2 + inst.phase * 6))
@@ -290,7 +348,7 @@ function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; her
   return <group>
     <primitive object={group} />
     {/* Generous invisible hit box so small animals are easy to tap. */}
-    <mesh position={[spot.position.x, spot.position.y + h * 0.5, spot.position.z]} rotation-y={spot.yaw}
+    <mesh ref={hit} position={[spot.position.x, spot.position.y + h * 0.5, spot.position.z]} rotation-y={spot.yaw}
       userData={{ pick: { kind: 'animal', id }, pickAlways: true }} visible={false}
       onPointerOver={e => { e.stopPropagation(); document.body.style.cursor = 'pointer' }}
       onPointerOut={() => { document.body.style.cursor = '' }}>
@@ -306,7 +364,9 @@ function Animal({ id, spot, herd, perch, src }: { id: SpeciesId; spot: Spot; her
   </group>
 }
 
-function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefined, now: number) {
+const FOLLOW = new THREE.Vector3()
+
+function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefined, now: number, terrain: Terrain | null) {
   const p = inst.pivot
   const d = move.distance ?? 0
   const e = Math.sin(Math.PI * Math.min(1, k))
@@ -337,6 +397,61 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
     }
     default: break
   }
+  // Charges, steps, circles and sprints follow the slope instead of sliding through it.
+  if (terrain && (move.motion === 'charge' || move.motion === 'step' || move.motion === 'circle' || move.motion === 'sprint')) {
+    const w = inst.home.localToWorld(FOLLOW.set(p.position.x, 0, p.position.z))
+    const g = terrain.height(w.x, w.z), g0 = terrain.height(inst.home.position.x, inst.home.position.z)
+    if (g !== null && g0 !== null) p.position.y += g - g0
+  }
+}
+
+const RING: [number, number][] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]
+
+/** A straight walk from a to b that stays on the plate, on dry land (in water for the hippo), off props and cliffs. */
+function walkable(t: Terrain, tile: string, ax: number, az: number, bx: number, bz: number, water: boolean, r: number) {
+  const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.08))
+  let prev = t.height(ax, az)
+  for (let i = 1; i <= n; i++) {
+    const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n
+    const y = t.height(x, z)
+    if (y === null || prev === null || Math.abs(y - prev) > 0.05) return false
+    for (const [ox, oz] of RING) if (t.tileAt(x + ox * r, z + oz * r) !== tile || t.waterAt(x + ox * r, z + oz * r) !== water) return false
+    if (!t.free(x, z, r * 0.6)) return false
+    prev = y
+  }
+  return true
+}
+
+/** A random walk target 0.4-1.7 units away, within the species' range of its spot and walkable all the way. */
+function pickTarget(t: Terrain, tile: string, from: THREE.Vector3, anchor: THREE.Vector3, id: SpeciesId, r: number) {
+  const cfg = ROAM[id]
+  for (let n = 0; n < 10; n++) {
+    const a = Math.random() * Math.PI * 2, d = 0.4 + Math.random() * 1.3
+    const x = from.x + Math.sin(a) * d, z = from.z + Math.cos(a) * d
+    if ((x - anchor.x) ** 2 + (z - anchor.z) ** 2 > cfg.range ** 2) continue
+    if (walkable(t, tile, from.x, from.z, x, z, !!cfg.water, r)) return new THREE.Vector3(x, 0, z)
+  }
+  return null
+}
+
+/**
+ * One frame of walking to roam.target: turn towards it (slower while facing away), step along the heading,
+ * keep the feet on the ground. Returns true on arrival, or when the next step would leave walkable ground.
+ */
+function stepRoam(inst: Instance, t: Terrain, tile: string, id: SpeciesId, r: number, dt: number) {
+  const h = inst.home, tg = inst.roam.target!
+  const dx = tg.x - h.position.x, dz = tg.z - h.position.z, dist = Math.hypot(dx, dz)
+  if (dist < 0.05) return true
+  let turn = Math.atan2(dx, dz) - h.rotation.y
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn))
+  h.rotation.y += turn * (1 - Math.exp(-dt * 3))
+  const s = Math.min(dist, ROAM[id].speed * dt * Math.max(0, Math.cos(turn)))
+  const nx = h.position.x + Math.sin(h.rotation.y) * s, nz = h.position.z + Math.cos(h.rotation.y) * s
+  if (t.tileAt(nx, nz) !== tile || t.waterAt(nx, nz) !== !!ROAM[id].water || !t.free(nx, nz, r * 0.5)) return true
+  h.position.x = nx; h.position.z = nz
+  const y = t.height(nx, nz)
+  if (y !== null) h.position.y += (y + inst.roam.lift - h.position.y) * (1 - Math.exp(-dt * 12))
+  return false
 }
 
 /**
@@ -358,7 +473,7 @@ const albedoFor = (id: string) => {
 /** Stable empty herd, so an Animal without one does not rebuild its instances on every render. */
 const NO_HERD: Spot[] = []
 
-export function Animals({ diorama, animals }: { diorama: Diorama; animals: string[] }) {
+export function Animals({ diorama, animals, terrain }: { diorama: Diorama; animals: string[]; terrain: Terrain | null }) {
   const [models, setModels] = useState<Partial<Record<SpeciesId, GLTF>>>({})
   useEffect(() => {
     let alive = true
@@ -382,7 +497,7 @@ export function Animals({ diorama, animals }: { diorama: Diorama; animals: strin
       const spot = diorama.pois.get(sp.id)
       if (!spot) return null
       return <Animal key={sp.id + (models[sp.id] ? '-m' : '')} id={sp.id} spot={spot} herd={diorama.herds.get(sp.id) ?? NO_HERD}
-        perch={diorama.perches.get(sp.id)} src={models[sp.id] ?? null} />
+        perch={diorama.perches.get(sp.id)} src={models[sp.id] ?? null} terrain={terrain} />
     })}
   </>
 }

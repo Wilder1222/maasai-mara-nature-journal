@@ -7,6 +7,7 @@ import { useGame } from '../store/game'
 import type { TileId } from '../data/tiles'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
+import { registerNightLights } from './look'
 
 const smoother = (x: number) => x * x * x * (x * (x * 6 - 15) + 10)
 const UP = new THREE.Vector3(0, 1, 0)
@@ -26,6 +27,7 @@ function useJeepModel(fromScene: THREE.Object3D | null) {
     gltfLoader.loadAsync(asset('models/jeep.glb')).then(g => {
       if (!alive) return
       g.scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true } })
+      registerNightLights(g.scene)
       setModel(g.scene)
     }).catch(() => { if (alive) setModel(null) })
     return () => { alive = false }

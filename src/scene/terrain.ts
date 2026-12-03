@@ -1,0 +1,137 @@
+import * as THREE from 'three'
+
+/** Footprint of a prop animals walk round (rock, tent, log, termite mound, tree trunk), on the board plane. */
+export interface Obstacle { x: number; z: number; r: number }
+
+const NOT_OBSTACLE = /^(ground|road|path|water|grass|tuft|scatter|route|stop|poi|herd|perch|tile|jeep|balloon|flame|plate|wall|strata|animal|board)/i
+const TREE = /^(tree|baobab|acacia|sapling)/i
+const STEP = 0.04
+
+/**
+ * The plates as a height field for roaming animals: every ground_<tile> mesh (plate top) and water_<tile>
+ * surface is rasterised once into a 4 cm grid of height, plate and water, so a walking animal can follow
+ * the slope, stay on its own plate and keep out of (or, for the hippo, in) the water with plain array
+ * lookups. Props become circles to walk round (obstacles).
+ */
+export class Terrain {
+  readonly obstacles: Obstacle[] = []
+  private x0 = 0
+  private z0 = 0
+  private W = 0
+  private H = 0
+  private height_ = new Float32Array(0)
+  private tile_ = new Uint8Array(0)
+  private water_ = new Uint8Array(0)
+  private tiles: string[] = ['']
+
+  constructor(root: THREE.Object3D) {
+    root.updateMatrixWorld(true)
+    const grounds: [THREE.Mesh, number][] = [], waters: THREE.Mesh[] = []
+    const box = new THREE.Box3()
+    root.traverse(o => {
+      if (!(o as THREE.Mesh).isMesh) return
+      let p: THREE.Object3D | null = o
+      while (p && !/^(ground|water)_/i.test(p.name)) p = p.parent
+      if (!p) return
+      if (/^water_/i.test(p.name)) { waters.push(o as THREE.Mesh); return }
+      const tile = p.name.slice(7).toLowerCase()
+      if (!this.tiles.includes(tile)) this.tiles.push(tile)
+      grounds.push([o as THREE.Mesh, this.tiles.indexOf(tile)])
+      box.expandByObject(o)
+    })
+    if (box.isEmpty()) return
+    this.x0 = box.min.x - STEP; this.z0 = box.min.z - STEP
+    this.W = Math.ceil((box.max.x - box.min.x) / STEP) + 3
+    this.H = Math.ceil((box.max.z - box.min.z) / STEP) + 3
+    this.height_ = new Float32Array(this.W * this.H).fill(NaN)
+    this.tile_ = new Uint8Array(this.W * this.H)
+    this.water_ = new Uint8Array(this.W * this.H)
+    for (const [m, t] of grounds) this.raster(m, (k, y) => { if (!(y <= this.height_[k])) { this.height_[k] = y; this.tile_[k] = t } })
+    for (const m of waters) this.raster(m, k => { this.water_[k] = 1 })
+  }
+
+  /** Calls `put(cell, height)` for every grid cell centre covered by the mesh's triangles (seen from above). */
+  private raster(mesh: THREE.Mesh, put: (k: number, y: number) => void) {
+    const g = mesh.geometry, pos = g.getAttribute('position'), idx = g.getIndex()
+    if (!pos) return
+    const n = idx ? idx.count : pos.count
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+    for (let t = 0; t + 2 < n; t += 3) {
+      a.fromBufferAttribute(pos, idx ? idx.getX(t) : t).applyMatrix4(mesh.matrixWorld)
+      b.fromBufferAttribute(pos, idx ? idx.getX(t + 1) : t + 1).applyMatrix4(mesh.matrixWorld)
+      c.fromBufferAttribute(pos, idx ? idx.getX(t + 2) : t + 2).applyMatrix4(mesh.matrixWorld)
+      const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+      if (Math.abs(d) < 1e-12) continue // a wall face seen edge-on
+      const i0 = Math.max(0, Math.ceil((Math.min(a.x, b.x, c.x) - this.x0) / STEP - 0.5))
+      const i1 = Math.min(this.W - 1, Math.floor((Math.max(a.x, b.x, c.x) - this.x0) / STEP - 0.5))
+      const j0 = Math.max(0, Math.ceil((Math.min(a.z, b.z, c.z) - this.z0) / STEP - 0.5))
+      const j1 = Math.min(this.H - 1, Math.floor((Math.max(a.z, b.z, c.z) - this.z0) / STEP - 0.5))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const px = this.x0 + (i + 0.5) * STEP, pz = this.z0 + (j + 0.5) * STEP
+        const w1 = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / d
+        const w2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / d
+        const w3 = 1 - w1 - w2
+        if (w1 < -1e-6 || w2 < -1e-6 || w3 < -1e-6) continue
+        put(j * this.W + i, w1 * a.y + w2 * b.y + w3 * c.y)
+      }
+    }
+  }
+
+  private cell(x: number, z: number) {
+    const i = Math.round((x - this.x0) / STEP - 0.5), j = Math.round((z - this.z0) / STEP - 0.5)
+    return i < 0 || j < 0 || i >= this.W || j >= this.H ? -1 : j * this.W + i
+  }
+
+  /** Plate under (x, z), or null off the board. */
+  tileAt(x: number, z: number): string | null {
+    const k = this.cell(x, z)
+    return k < 0 || Number.isNaN(this.height_[k]) ? null : this.tiles[this.tile_[k]] || null
+  }
+
+  waterAt(x: number, z: number) { const k = this.cell(x, z); return k >= 0 && this.water_[k] === 1 }
+
+  /** Ground height at (x, z), bilinear between cell centres; null off the plates. */
+  height(x: number, z: number): number | null {
+    const fx = (x - this.x0) / STEP - 0.5, fz = (z - this.z0) / STEP - 0.5
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j
+    if (i < 0 || j < 0 || i + 1 >= this.W || j + 1 >= this.H) return null
+    const H = this.height_, k = j * this.W + i
+    const a = H[k], b = H[k + 1], c = H[k + this.W], d = H[k + this.W + 1]
+    if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(c) || Number.isNaN(d)) {
+      const any = [a, b, c, d].filter(h => !Number.isNaN(h))
+      return any.length ? Math.max(...any) : null
+    }
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+  }
+
+  /**
+   * Props under `objects` (tile pieces as loaded; call before batch.ts merges them) become obstacles:
+   * trees by their trunk, everything else by most of its footprint. Floating things (the balloon) are skipped.
+   */
+  addObstacles(objects: THREE.Object3D[]) {
+    const box = new THREE.Box3(), size = new THREE.Vector3(), c = new THREE.Vector3()
+    for (const o of objects) {
+      if (NOT_OBSTACLE.test(o.name)) continue
+      box.setFromObject(o)
+      if (box.isEmpty()) continue
+      box.getSize(size); box.getCenter(c)
+      const ground = this.height(c.x, c.z)
+      if (ground === null || box.min.y > ground + 0.5 || size.y < 0.04) continue
+      const r = TREE.test(o.name) ? THREE.MathUtils.clamp(size.y * 0.06, 0.08, 0.2) : THREE.MathUtils.clamp(0.45 * Math.max(size.x, size.z), 0.05, 1.4)
+      this.obstacles.push({ x: c.x, z: c.z, r })
+    }
+  }
+
+  /** True when a circle of radius r at (x, z) touches no obstacle. */
+  free(x: number, z: number, r: number) {
+    for (const o of this.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + r) ** 2) return false
+    return true
+  }
+}
+
+/** The pieces that hang on the tile roots (props, trees, rocks, tents ...), for Terrain.addObstacles. */
+export function tilePieces(root: THREE.Object3D) {
+  const out: THREE.Object3D[] = []
+  root.traverse(o => { if (/^tile_/i.test(o.name)) out.push(...o.children) })
+  return out
+}
