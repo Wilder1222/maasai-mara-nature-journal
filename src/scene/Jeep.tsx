@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { MeshBasicNodeMaterial } from 'three/webgpu'
+import { abs, dot, float, normalize, normalView, uniform, uv, vec3 } from 'three/tsl'
+import { SKY } from './Atmosphere'
+import { WEATHER } from './gpu/materials'
 import type { Route } from './parse'
 import { gltfLoader, jeepState, spawnEffect } from './runtime'
 import { useGame } from '../store/game'
@@ -41,7 +45,6 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
   const body = useRef<THREE.Group>(null)
   const travel = useRef<{ t: number; duration: number; dest: TileId | null }>({ t: 0, duration: 1, dest: null })
   const honk = useRef({ t: 9 })
-  const period = useGame(s => s.period)
   const honkTick = useGame(s => s.honk)
   const wheels = useMemo(() => {
     const list: THREE.Object3D[] = []
@@ -119,32 +122,60 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
     }
   })
 
-  const lights = period === 'night' || period === 'dusk'
   return <group ref={group} name="jeep_root">
     <group ref={body}>
       {model ? <primitive object={model} /> : <mesh position-y={0.18} castShadow><capsuleGeometry args={[0.13, 0.36, 6, 12]} /><meshStandardMaterial color="#a89b67" /></mesh>}
     </group>
-    <JeepLights on={lights} />
+    <JeepLights />
   </group>
 }
 
 /**
- * Headlights stay in the scene all day at zero intensity: adding or removing lights changes the
- * lighting code of every material, and WebGPU would rebuild all render pipelines at dusk.
+ * Light cone of a headlight (plan 9.3: the jeep's volumetric headlights at night): an open cone pointing down the
+ * road, brightest at the lamp and fading along its length and towards its rim, added onto the scene.
  */
-function JeepLights({ on }: { on: boolean }) {
+function beamMaterial() {
+  const m = new MeshBasicNodeMaterial()
+  m.name = 'jeep_beam'
+  m.transparent = true
+  m.depthWrite = false
+  m.blending = THREE.AdditiveBlending
+  m.side = THREE.DoubleSide
+  m.fog = false
+  // ConeGeometry uv.y runs 0 at the base (far end) to 1 at the tip (the lamp); the view-facing term softens the rim.
+  const along = uv().y
+  const facing = abs(dot(normalize(normalView), vec3(0, 0, 1)))
+  m.colorNode = vec3(1.0, 0.86, 0.6).mul(along.pow(1.6).mul(facing.pow(1.5))).mul(BEAM.glow)
+  m.opacityNode = float(1)
+  return m
+}
+const BEAM = { glow: uniform(0) }
+
+/**
+ * Headlights stay in the scene all day at zero intensity: adding or removing lights changes the
+ * lighting code of every material, and WebGPU would rebuild all render pipelines at dusk. They come on with
+ * the lamps (dusk to dawn, and in the rain), see Atmosphere.tsx SKY.
+ */
+function JeepLights() {
   const left = useRef<THREE.SpotLight>(null)
   const right = useRef<THREE.SpotLight>(null)
   const bulbs = useRef<THREE.Group>(null)
+  const beams = useRef<THREE.Group>(null)
   const target = useMemo(() => { const o = new THREE.Object3D(); o.position.set(0, 0, 2.4); return o }, [])
+  // ConeGeometry is centred on its height with the tip up: move the tip to the origin (the lamp).
+  const beam = useMemo(() => ({ geo: new THREE.ConeGeometry(0.34, 1.7, 24, 1, true).translate(0, -0.85, 0), mat: beamMaterial() }), [])
+  useEffect(() => () => { beam.geo.dispose(); beam.mat.dispose() }, [beam])
   useEffect(() => {
     if (left.current) left.current.target = target
     if (right.current) right.current.target = target
   }, [target])
-  useFrame((_, dt) => {
-    const goal = on ? 6 : 0
-    for (const l of [left.current, right.current]) if (l) l.intensity += (goal - l.intensity) * (1 - Math.exp(-dt * 3))
-    if (bulbs.current) bulbs.current.visible = on
+  useFrame(() => {
+    const k = SKY.lamps
+    for (const l of [left.current, right.current]) if (l) l.intensity = 6 * k
+    if (bulbs.current) bulbs.current.visible = k > 0.5
+    // The beams show in the dark (after dusk); in daylight rain the lamps are on but the beams stay faint.
+    BEAM.glow.value = 0.32 * k * (1 - Math.min(1, WEATHER.light.value * 1.2)) + 0.04 * k
+    if (beams.current) beams.current.visible = BEAM.glow.value > 0.01
   })
   return <>
     <primitive object={target} />
@@ -153,6 +184,10 @@ function JeepLights({ on }: { on: boolean }) {
     <group ref={bulbs} visible={false}>
       <mesh position={[-0.12, 0.3, 0.46]}><sphereGeometry args={[0.025, 10, 8]} /><meshBasicMaterial color="#fff3c8" toneMapped={false} /></mesh>
       <mesh position={[0.12, 0.3, 0.46]}><sphereGeometry args={[0.025, 10, 8]} /><meshBasicMaterial color="#fff3c8" toneMapped={false} /></mesh>
+    </group>
+    {/* Cones along +Z (the nose) from the lamps, tilted a little down onto the road. */}
+    <group ref={beams} visible={false}>
+      {[-0.12, 0.12].map(x => <mesh key={x} geometry={beam.geo} material={beam.mat} position={[x, 0.3, 0.46]} rotation={[-Math.PI / 2 + 0.12, 0, 0]} renderOrder={6} />)}
     </group>
   </>
 }

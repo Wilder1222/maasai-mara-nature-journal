@@ -1,16 +1,35 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Car, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sun, Sunrise, Sunset, Volume2, VolumeX } from 'lucide-react'
-import { useGame, type Period, type View } from '../store/game'
+import { BookOpen, Car, CloudRain, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sparkles, Sun, Sunrise, Sunset, Volume2, VolumeX, Wind } from 'lucide-react'
+import { useGame, type Period, type View, type Weather } from '../store/game'
 import { TILE_BY_ID } from '../data/tiles'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
+import { clockText, PRESET_HOUR, temperature, wrap24 } from '../scene/daylight'
 
-const PERIODS: { id: Period; label: string; temp: number; Icon: typeof Sun }[] = [
-  { id: 'morning', label: '清晨', temp: 24, Icon: Sunrise },
-  { id: 'noon', label: '正午', temp: 28, Icon: Sun },
-  { id: 'dusk', label: '黄昏', temp: 29, Icon: Sunset },
-  { id: 'night', label: '星夜', temp: 22, Icon: Moon },
+const PERIODS: { id: Period; label: string; Icon: typeof Sun }[] = [
+  { id: 'morning', label: '清晨', Icon: Sunrise },
+  { id: 'noon', label: '正午', Icon: Sun },
+  { id: 'dusk', label: '黄昏', Icon: Sunset },
+  { id: 'night', label: '星夜', Icon: Moon },
 ]
+
+const WEATHERS: { id: Weather; label: string; Icon: typeof Sun }[] = [
+  { id: 'clear', label: '晴朗', Icon: Sun },
+  { id: 'rain', label: '阵雨', Icon: CloudRain },
+  { id: 'dust', label: '沙尘', Icon: Wind },
+  { id: 'fireflies', label: '萤火', Icon: Sparkles },
+]
+const WEATHER_NAME: Record<Weather, string> = { clear: '晴朗微风', rain: '东非阵雨', dust: '热浪沙尘', fireflies: '星夜萤火' }
+
+/** The slider runs in minutes; within 20 minutes of a preset it snaps onto it. */
+const SNAP = 20
+const MINUTES = 24 * 60
+
+/**
+ * Track of the day under the slider: night indigo, sunrise gold, the cream day, sunset orange, back to night
+ * (the stops are the hours of the sun track's keys, src/scene/daylight.ts).
+ */
+const TRACK = 'linear-gradient(90deg, #1c2540 0%, #26304d 19%, #b98f8e 22.5%, #f5c48f 24.5%, #f6dfbf 28%, #f7efdf 52%, #f3d6b3 70%, #f08e55 75%, #8a5f7a 78.5%, #26304d 82.5%, #1c2540 100%)'
 
 function EcoMeter() {
   const eco = useGame(s => s.eco)
@@ -26,19 +45,54 @@ function EcoMeter() {
   </div>
 }
 
+/**
+ * Plan 9.3: the 24 h sun slider with the four presets as snap points (their labels under the track jump to them),
+ * and the four weathers. The header reads the time, its period and the temperature.
+ */
 function WeatherCard() {
+  const hour = useGame(s => s.hour)
   const period = useGame(s => s.period)
+  const weather = useGame(s => s.weather)
+  const setHour = useGame(s => s.setHour)
   const setPeriod = useGame(s => s.setPeriod)
-  return <div className="card p-1.5 flex gap-1 pointer-events-auto" role="radiogroup" aria-label="昼夜">
-    {PERIODS.map(({ id, label, temp, Icon }) => {
-      const on = id === period
-      return <button key={id} role="radio" aria-checked={on} onClick={() => { sfx.unlock(); sfx.click(); setPeriod(id) }}
-        className={`chip flex-col !gap-1 !px-3 !py-2 ${on ? 'bg-olive-deep text-paper shadow-md' : 'text-ink hover:bg-clay/15'}`}>
-        <Icon size={17} />
-        <span className="text-[12px]">{label}</span>
-        <span className={`text-[11px] tabular-nums ${on ? 'text-paper/80' : 'text-ink-soft'}`}>{temp}°</span>
-      </button>
-    })}
+  const setWeather = useGame(s => s.setWeather)
+  const p = PERIODS.find(x => x.id === period)!
+  const minutes = Math.round(wrap24(hour) * 60) % MINUTES
+  const onSlide = (m: number) => {
+    let h = m / 60
+    for (const x of Object.values(PRESET_HOUR)) if (Math.abs(m - x * 60) <= SNAP) h = x
+    setHour(h)
+  }
+  return <div className="card px-3 pt-2.5 pb-2 w-[300px] pointer-events-auto">
+    <div className="flex items-center gap-2 text-[13px] font-semibold">
+      <p.Icon size={17} className="text-clay-deep" />
+      <span className="tabular-nums">{clockText(hour)}</span>
+      <span className="text-ink-soft">{p.label}</span>
+      <span className="ml-auto tabular-nums">{temperature(hour, weather)}°</span>
+      <span className="text-ink-soft text-[12px]">· {WEATHER_NAME[weather]}</span>
+    </div>
+    <input type="range" className="time-range mt-2 w-full" min={0} max={MINUTES - 5} step={5} value={minutes}
+      style={{ background: TRACK }} aria-label="一天中的时间" aria-valuetext={`${clockText(hour)} ${p.label}`}
+      onPointerDown={() => sfx.unlock()} onChange={e => onSlide(Number(e.currentTarget.value))} />
+    <div className="relative h-5 mt-0.5" role="radiogroup" aria-label="昼夜">
+      {PERIODS.map(({ id, label }) => {
+        const on = Math.abs(wrap24(hour) - PRESET_HOUR[id]) < 0.01
+        return <button key={id} role="radio" aria-checked={on} onClick={() => { sfx.unlock(); sfx.click(); setPeriod(id) }}
+          style={{ left: `calc(9px + ${(PRESET_HOUR[id] * 60) / (MINUTES - 5)} * (100% - 18px))` }}
+          className={`absolute -translate-x-1/2 top-0 px-1.5 rounded-md text-[11px] font-semibold leading-5 whitespace-nowrap ${on ? 'bg-olive-deep text-paper' : 'text-ink-soft hover:text-ink hover:bg-clay/15'}`}>
+          {label}
+        </button>
+      })}
+    </div>
+    <div className="mt-1.5 grid grid-cols-4 gap-1 perforated pt-1.5" role="radiogroup" aria-label="天气">
+      {WEATHERS.map(({ id, label, Icon }) => {
+        const on = id === weather
+        return <button key={id} role="radio" aria-checked={on} onClick={() => { sfx.unlock(); sfx.click(); setWeather(id) }}
+          className={`chip justify-center !px-1 !py-1.5 !text-[12px] ${on ? 'bg-olive-deep text-paper shadow-md' : 'text-ink hover:bg-clay/15'}`}>
+          <Icon size={15} />{label}
+        </button>
+      })}
+    </div>
   </div>
 }
 

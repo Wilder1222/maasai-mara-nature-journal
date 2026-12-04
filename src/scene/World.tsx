@@ -5,7 +5,8 @@ import type { WebGPURenderer } from 'three/webgpu'
 import { parseDiorama, Route, type Diorama } from './parse'
 import { batchStatics, type BatchReport } from './batch'
 import { createWaveField, type WaveField } from './gpu/waves'
-import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, type SwayKind } from './gpu/materials'
+import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, WEATHER, wetMaterial, type SwayKind, type WetKind } from './gpu/materials'
+import { SKY } from './Atmosphere'
 import { postTarget, renderGate } from './PostFX'
 import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, extrasProbe, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
@@ -36,7 +37,7 @@ export interface WorldData {
 }
 
 /** A/B switch for the optimisations: ?sc=off turns all off, ?sc=-leaf,-batch turns single ones off. */
-function componentOn(name: 'water' | 'leaf' | 'ground' | 'sway' | 'batch' | 'grass') {
+function componentOn(name: 'water' | 'leaf' | 'ground' | 'sway' | 'batch' | 'grass' | 'wet') {
   const v = new URLSearchParams(location.search).get('sc')
   if (!v) return true
   if (v === 'off') return false
@@ -44,6 +45,15 @@ function componentOn(name: 'water' | 'leaf' | 'ground' | 'sway' | 'batch' | 'gra
 }
 
 const isLeaf = (m: THREE.Material) => /^MATX_Leaves/.test(m.name)
+
+/** Surfaces that take the rain (uWetness), by material name (models/scripts/v2_export.py). */
+function wetKind(name: string): WetKind | null {
+  if (/^MAT_plate_/i.test(name)) return 'ground'
+  if (/^MAT_road/i.test(name)) return 'road'
+  if (/^MAT_(kopje|termite)/i.test(name)) return 'rock'
+  if (/^MAT_strata/i.test(name)) return 'wall'
+  return null
+}
 
 /**
  * Loads the diorama and the scatter, merges the static decoration, puts the shader components on
@@ -124,6 +134,7 @@ export function useWorld() {
  *   water_*            FFT ripples, refracted bed, the export's depth-driven RGBA colour
  *   MATX_Leaves_*      small leaves and wind sway on canopies and thorn scrub
  *   MATX_Top_*         ground tops: baked texture plus fine grain and micro relief
+ *   MAT_plate_* MAT_road MAT_kopje_* MAT_termite_* MAT_strata   rain wetness (uWetness)
  */
 function applyShaderComponents(root: THREE.Object3D, waves: WaveField) {
   const swapped = new Map<string, THREE.Material>()
@@ -152,6 +163,9 @@ function applyShaderComponents(root: THREE.Object3D, waves: WaveField) {
       m.material = swap(mat.uuid, () => leafMaterial(mat))
     } else if (/^MATX_Top_/.test(mat.name)) {
       if (componentOn('ground')) m.material = swap(mat.uuid, () => groundMaterial(mat))
+    } else {
+      const kind = wetKind(mat.name)
+      if (kind && componentOn('wet')) m.material = swap(mat.uuid, () => wetMaterial(mat, kind))
     }
   })
 }
@@ -474,6 +488,13 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
       /** The P2 creatures: ready, where the crocodile is, what the herd and the crew are doing, LOD use. */
       extras() { return extrasProbe.get() },
+      /** Time of day and weather: the chosen hour and weather, the hour shown on the sun track, the eased uniforms. */
+      weather() {
+        const s = useGame.getState()
+        const r = (v: number) => +v.toFixed(3)
+        return { hour: r(s.hour), period: s.period, weather: s.weather, shown: r(SKY.shown), rain: r(SKY.rain), wetness: r(SKY.wet), dust: r(SKY.dust),
+          fireflies: r(WEATHER.fireflies.value), stars: r(WEATHER.stars.value), mist: r(WEATHER.mist.value), lamps: r(SKY.lamps), wind: [r(WEATHER.windVec.value.x), r(WEATHER.windVec.value.y)] }
+      },
       /** World position of each species' lead animal now (they roam), and how far it is from its spot. */
       animals() {
         const out: Record<string, number[]> = {}

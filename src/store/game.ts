@@ -1,8 +1,15 @@
 import { create } from 'zustand'
 import type { SpeciesId } from '../data/species'
 import type { TileId } from '../data/tiles'
+import { isNight, periodOf, PRESET_HOUR, wrap24 } from '../scene/daylight'
 
 export type Period = 'morning' | 'noon' | 'dusk' | 'night'
+/**
+ * Plan 9.3, four weathers: clear with a breeze, an East African shower, dry-season heat and dust, and the
+ * fireflies of a clear night. A clear night is always 'fireflies' (they come out by themselves after dark), and
+ * 'fireflies' turns back into 'clear' at dawn.
+ */
+export type Weather = 'clear' | 'rain' | 'dust' | 'fireflies'
 export type View = 'orbit' | 'follow' | 'balloon'
 export type HazardKind = 'tree' | 'water' | 'fire' | 'trap'
 export type EcoTopic = HazardKind | 'offroad'
@@ -32,7 +39,11 @@ interface GameState {
   at: TileId
   dest: TileId | null
   view: View
+  /** Hour of the day, 0..24 (the 24 h sun slider). */
+  hour: number
+  /** The period the hour falls in (labels, ambience); the presets are its snap points. */
   period: Period
+  weather: Weather
   eco: number
   hazards: Record<string, HazardInfo>
   trap: string | null
@@ -51,7 +62,12 @@ interface GameState {
   travelTo: (id: TileId) => void
   arrive: (id: TileId) => void
   setView: (v: View) => void
+  /** Jumps to a preset hour (06:30, 12:30, 17:45, 22:30). */
   setPeriod: (p: Period) => void
+  setHour: (h: number) => void
+  setWeather: (w: Weather) => void
+  /** A passing shower (the wildfire's 召唤阵雨): rain for `seconds`, then the weather before it. */
+  shower: (seconds: number) => void
   openCard: (c: Card | null) => void
   react: (id: SpeciesId, mood: Mood) => void
   alertFrom: (from: SpeciesId | 'fire') => void
@@ -71,6 +87,8 @@ interface GameState {
 
 let tick = 0
 const next = () => ++tick
+/** Bumped by every weather choice, so a passing shower does not undo a choice made while it rains. */
+let showerToken = 0
 
 export const useGame = create<GameState>((set, get) => ({
   status: 'loading',
@@ -78,7 +96,9 @@ export const useGame = create<GameState>((set, get) => ({
   at: 'camp',
   dest: null,
   view: 'orbit',
+  hour: PRESET_HOUR.morning,
   period: 'morning',
+  weather: 'clear',
   eco: 100,
   hazards: {},
   trap: null,
@@ -105,7 +125,39 @@ export const useGame = create<GameState>((set, get) => ({
     set({ at: id, dest: null, card: t ? { type: 'species', id: t } : { type: 'tile', id } })
   },
   setView: view => set({ view }),
-  setPeriod: period => set({ period }),
+  setPeriod: period => get().setHour(PRESET_HOUR[period]),
+  setHour: h => {
+    const hour = wrap24(h)
+    const night = isNight(hour)
+    let weather = get().weather
+    if (night && weather === 'clear') weather = 'fireflies'
+    if (!night && weather === 'fireflies') weather = 'clear'
+    set({ hour, period: periodOf(hour), weather })
+  },
+  setWeather: w => {
+    showerToken++
+    const { hour } = get()
+    // The fireflies come out at night; a clear sky by day.
+    if (w === 'fireflies' && !isNight(hour)) set({ hour: PRESET_HOUR.night, period: 'night' })
+    if (w === 'clear' && isNight(hour)) set({ hour: PRESET_HOUR.morning, period: 'morning' })
+    set({ weather: w })
+    // Rain puts out a wildfire (plan 9.3: the shower is linked to fighting fires), once it has rained a moment.
+    if (w === 'rain') setTimeout(() => {
+      if (get().weather !== 'rain') return
+      for (const h of Object.values(get().hazards)) if (h.kind === 'fire' && h.damaged) get().repair(h.name)
+    }, 2500)
+  },
+  shower: seconds => {
+    const before = get().weather
+    if (before === 'rain') return
+    get().setWeather('rain')
+    const token = showerToken
+    setTimeout(() => {
+      // Only if nobody chose a weather since.
+      if (showerToken !== token || get().weather !== 'rain') return
+      set({ weather: before === 'fireflies' && !isNight(get().hour) ? 'clear' : before === 'clear' && isNight(get().hour) ? 'fireflies' : before })
+    }, seconds * 1000)
+  },
   openCard: card => set({ card }),
   react: (id, mood) => {
     set({ reaction: { id, mood, tick: next() }, card: { type: 'species', id } })
@@ -134,6 +186,8 @@ export const useGame = create<GameState>((set, get) => ({
     }))
     if (h.kind === 'trap') get().stamp('ranger')
     get().say(h.kind === 'trap' ? '陷阱拆除了！你获得了稀有印章「反盗猎护林员」。' : '修复完成，草原又恢复了生机。', 'good')
+    // 召唤阵雨: a shower passes over the whole board.
+    if (h.kind === 'fire') get().shower(14)
   },
   spawnTrap: name => {
     const h = get().hazards[name]

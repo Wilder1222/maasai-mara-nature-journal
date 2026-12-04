@@ -92,6 +92,26 @@ export class Terrain {
 
   waterAt(x: number, z: number) { const k = this.cell(x, z); return k >= 0 && this.water_[k] === 1 }
 
+  /**
+   * Points along the water's edge: water cells with dry ground within 3 cells (12 cm), every `stride`-th cell
+   * each way, as [x, water surface y, z] (fireflies dance along the banks at night).
+   */
+  bankPoints(stride = 3) {
+    const out: [number, number, number][] = []
+    const W = this.W, H = this.H
+    for (let j = 3; j < H - 3; j += stride) for (let i = 3; i < W - 3; i += stride) {
+      const k = j * W + i
+      if (this.water_[k] !== 1 || Number.isNaN(this.waterY_[k])) continue
+      let shore = false
+      for (let dj = -3; dj <= 3 && !shore; dj += 3) for (let di = -3; di <= 3; di += 3) {
+        const n = k + dj * W + di
+        if (this.water_[n] !== 1 && !Number.isNaN(this.height_[n])) { shore = true; break }
+      }
+      if (shore) out.push([this.x0 + (i + 0.5) * STEP, this.waterY_[k], this.z0 + (j + 0.5) * STEP])
+    }
+    return out
+  }
+
   /** Water surface height at (x, z), or null where there is no water (the crocodile swims at it). */
   waterLevel(x: number, z: number): number | null {
     const k = this.cell(x, z)

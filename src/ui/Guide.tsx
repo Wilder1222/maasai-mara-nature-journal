@@ -8,7 +8,7 @@ export function GuideRail() {
   const dest = useGame(s => s.dest)
   const stamps = useGame(s => s.stamps)
   const travelTo = useGame(s => s.travelTo)
-  return <nav aria-label="导览图" className="absolute right-4 top-[150px] bottom-4 w-[232px] card p-2 flex flex-col pointer-events-auto max-md:hidden">
+  return <nav aria-label="导览图" className="absolute right-4 top-[214px] bottom-4 w-[232px] card p-2 flex flex-col pointer-events-auto max-md:hidden">
     <div className="px-2 pt-1 pb-2 flex items-center justify-between">
       <span className="text-[14px] font-bold flex items-center gap-1.5"><MapPin size={15} className="text-clay-deep" />导览图</span>
       <span className="text-[11px] text-ink-soft">一条路 · 11 站</span>

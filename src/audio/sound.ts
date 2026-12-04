@@ -78,14 +78,44 @@ function startAmbience(night: boolean) {
   ambience = { stop: () => { window.clearInterval(timer); out.gain.setTargetAtTime(0.0001, c.currentTime, 0.4); setTimeout(() => { wind.stop(); lfo.stop() }, 1500) } }
 }
 
+/**
+ * Weather bed: rain as high, soft noise with a slow swell; the heat-wave dust as a deeper, gusty wind.
+ * One pair of looping sources, faded in and out with the weather.
+ */
+let bed: { rain: GainNode; dust: GainNode } | null = null
+function weatherBed(w: string) {
+  const c = audio(); if (!c || !master) return
+  if (!bed) {
+    const mk = (type: BiquadFilterType, freq: number, q: number, lfoHz: number, depth: number) => {
+      const s = noise(c)
+      const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q
+      const g = c.createGain(); g.gain.value = 0
+      const swell = c.createGain(); swell.gain.value = 1
+      const lfo = c.createOscillator(); lfo.frequency.value = lfoHz
+      const lg = c.createGain(); lg.gain.value = depth
+      lfo.connect(lg).connect(swell.gain)
+      s.connect(f).connect(swell).connect(g).connect(master!)
+      s.start(); lfo.start()
+      return g
+    }
+    bed = { rain: mk('highpass', 2600, 0.4, 0.13, 0.25), dust: mk('bandpass', 520, 0.7, 0.21, 0.6) }
+  }
+  const t = c.currentTime
+  bed.rain.gain.setTargetAtTime(w === 'rain' ? 0.07 : 0, t, 1.2)
+  bed.dust.gain.setTargetAtTime(w === 'dust' ? 0.09 : 0, t, 1.2)
+}
+
 useGame.subscribe((s, prev) => {
   if (master && s.muted !== prev.muted) master.gain.setTargetAtTime(s.muted ? 0 : 0.8, master.context.currentTime, 0.1)
   if (ctx && s.period !== prev.period) startAmbience(s.period === 'night')
+  if (ctx && s.weather !== prev.weather) weatherBed(s.weather)
 })
 
 export const sfx = {
   /** Call from a user gesture: browsers only allow audio after one. */
-  unlock() { if (!ctx) { audio(); startAmbience(useGame.getState().period === 'night') } else audio() },
+  unlock() {
+    if (!ctx) { audio(); startAmbience(useGame.getState().period === 'night'); weatherBed(useGame.getState().weather) } else audio()
+  },
   click() { tone('triangle', 880, 660, 0.08, 0.06) },
   stamp() { hiss(0.12, 900, 0.25, 0, 1.2); tone('sine', 180, 90, 0.18, 0.2) },
   good() { [523, 659, 784].forEach((f, i) => tone('triangle', f, f, 0.22, 0.08, i * 0.1)) },

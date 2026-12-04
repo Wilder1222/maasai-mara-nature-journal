@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu'
 import {
-  Fn, abs, attribute, cameraViewMatrix, cos, cross, dFdx, dFdy, dot, faceDirection, float, fwidth, luminance,
-  materialColor, mix, modelScale, modelWorldMatrix, modelWorldMatrixInverse, normalGeometry, normalView,
-  normalize, positionGeometry, positionLocal, positionView, positionWorld, screenUV, sign, sin, smoothstep,
-  texture, time, uniform, uv, vec2, vec3, vec4, viewportSharedTexture,
+  Fn, If, abs, attribute, cameraViewMatrix, cos, cross, dFdx, dFdy, dot, exp, faceDirection, float, floor, fract, fwidth,
+  length, luminance, materialColor, materialEmissive, materialRoughness, mix, modelScale, modelWorldMatrix,
+  modelWorldMatrixInverse, normalGeometry, normalMap, normalView, normalWorld, normalize, positionGeometry,
+  positionLocal, positionView, positionWorld, screenUV, sign, sin, smoothstep, texture, time, uniform, uv, vec2, vec3,
+  vec4, viewportSharedTexture,
 } from 'three/tsl'
 import type { WaveField } from './waves'
 import { grainTexture, leafTexture } from './noise'
@@ -15,6 +16,138 @@ type Node = any
 export const WIND = {
   dir: uniform(new THREE.Vector2(0.85, 0.53).normalize()),
   strength: uniform(1),
+}
+
+/**
+ * Weather and time of day for the shaders (plan 9.3), eased every frame by Atmosphere.tsx:
+ *   timeOfDay  uTimeOfDay, the hour on the sun track (0..24)
+ *   rain       uRainIntensity (0..1): rain streaks and splashes, rings on the water
+ *   wetness    uWetness (0..1): rises while it rains, dries within 30 s after; darker, glossier ground and rock
+ *   dust       uDustIntensity (0..1): dust drifting with the wind
+ *   windVec    uWindVec: wind direction times strength, in board units per second for the particles
+ *   stars      stars and the Milky Way (0 by day, 1 on a clear night); fireflies (0..1); mist (morning, 0..1)
+ *   light      how bright the scene light is now (1 at noon), for the unlit particles
+ */
+export const WEATHER = {
+  timeOfDay: uniform(6.5).setName('uTimeOfDay'),
+  rain: uniform(0).setName('uRainIntensity'),
+  wetness: uniform(0).setName('uWetness'),
+  dust: uniform(0).setName('uDustIntensity'),
+  windVec: uniform(new THREE.Vector2(0.85, 0.53)).setName('uWindVec'),
+  /** How far the wind has carried the air so far (the sum of windVec * dt): drifting dust and mist. */
+  windTravel: uniform(new THREE.Vector2(0, 0)),
+  stars: uniform(0),
+  fireflies: uniform(0),
+  mist: uniform(0),
+  light: uniform(1),
+  tint: uniform(new THREE.Color(1, 1, 1)),
+}
+
+/** Every enumerable property of a classic material onto a node material, as the renderer's own conversion does. */
+function asNodeMaterial<T extends THREE.NodeMaterial>(m: T, src: THREE.Material): T {
+  const skip = new Set(['uuid', 'id', 'type', 'version', 'userData', 'name', '_listeners'])
+  for (const key in src) {
+    if (skip.has(key) || key.startsWith('is')) continue
+    ;(m as any)[key] = (src as any)[key]
+  }
+  m.name = src.name
+  m.userData = { ...src.userData }
+  return m
+}
+
+/** Rain rings: radius when a ring dies (board units, about 30 cm at the diorama's scale) and the widest crest drawn. */
+const RING_R = 0.085
+const RING_CREST = 0.012
+
+/**
+ * Rain on still water: rings that open where drops land, in two layers of cells, one ring per cell at a time. A ring
+ * stays inside its cell (no cell edges show), so its centre keeps RING_R + RING_CREST from the cell's sides.
+ * `pix` is the board units one pixel spans (taken outside, as derivatives need uniform control flow).
+ * Returns (slope x, slope z, glint): the ripples' surface slope, radial (each ring is a small bump on the water),
+ * and the light on the crests plus a dot where each drop lands. The bent reflections alone hardly change under an
+ * even grey sky, so the glint is what shows the rings; it is anti-aliased, and far off (rings a few pixels wide)
+ * only the dots are left, as a shimmer.
+ */
+const rainRings = Fn(([p, pix]: [Node, Node]) => {
+  const layer = (q: Node, cell: number, rate: number, seed: number) => {
+    const g = q.div(cell)
+    const c = floor(g), f = fract(g)
+    const h1 = fract(sin(dot(c, vec2(127.1 + seed, 311.7))).mul(43758.5453))
+    const h2 = fract(sin(dot(c, vec2(269.5, 183.3 + seed))).mul(43758.5453))
+    const edge = (RING_R + RING_CREST) / cell
+    const centre = vec2(h1, h2).mul(1 - 2 * edge).add(edge)
+    const age = fract(time.mul(rate).add(h1.mul(3.7)).add(h2.mul(1.3)))
+    const d = f.sub(centre).mul(cell)                        // board units from the ring's centre
+    const r = length(d)
+    const x = r.sub(age.sqrt().mul(RING_R))                  // from the crest, which spreads fast, then slows
+    const fade = float(1).sub(age).mul(float(1).sub(age)).mul(age.mul(12).min(1))
+    const bump = exp(x.mul(x).mul(-2500)).mul(fade)
+    const slope = d.div(r.max(1e-4)).mul(x.mul(-30).mul(bump))
+    const crest = float(1).sub(smoothstep(0, pix.mul(1.2).clamp(0.004, RING_CREST), abs(x))).mul(fade)
+    const drop = float(1).sub(smoothstep(0, pix.mul(1.4).max(0.01), r)).mul(float(1).sub(age.mul(7)).max(0))
+    return vec3(slope, crest.mul(float(1).sub(smoothstep(0.008, 0.014, pix))).add(drop.mul(0.8)))
+  }
+  return layer(p, 0.34, 0.95, 0).add(layer(p.add(vec2(0.117, 0.071)), 0.42, 0.75, 13))
+})
+
+/** rainRings while it rains; dry, the branch on the uniform skips the work. */
+const ringsInRain = Fn(([p, pix]: [Node, Node]) => {
+  const px = pix.toVar()                    // evaluated before the branch
+  const out = vec3(0, 0, 0).toVar()
+  If(WEATHER.rain.greaterThan(0.01), () => { out.assign(rainRings(p, px)) })
+  return out
+})
+
+/** Colour of the rings' glint, times the weather's light: a cool white, dim at night. */
+const ringGlint = (glint: Node) => vec3(0.78, 0.84, 0.9).mul(glint.mul(WEATHER.rain).mul(WEATHER.light.mul(0.6).add(0.4)))
+
+export type WetKind = 'ground' | 'road' | 'rock' | 'wall'
+/**
+ * Wet look per surface (plan 9.3: rocks, mud and the sandy road get darker, roughness 0.85 -> 0.25):
+ * dark = colour factor when soaked, rough = roughness when soaked, relief = normal-map strength when soaked,
+ * up = only the faces that catch the rain, puddles = flat spots that collect water (smooth, with rain rings).
+ * The mud plates stop at 0.36 and lose half their relief: at 0.25-0.3 every crinkle of their normal map caught a
+ * light panel of the studio environment map as a white glint, and the far banks read as snow.
+ */
+const WET: Record<WetKind, { dark: number; rough: number; relief: number; up: boolean; puddles: boolean }> = {
+  ground: { dark: 0.6, rough: 0.36, relief: 0.5, up: true, puddles: true },
+  road: { dark: 0.56, rough: 0.26, relief: 0.6, up: true, puddles: true },
+  rock: { dark: 0.66, rough: 0.22, relief: 1, up: false, puddles: false },
+  wall: { dark: 0.74, rough: 0.4, relief: 1, up: false, puddles: false },
+}
+
+/**
+ * Plate tops, strata walls, the road, kopje rocks and termite mounds: their own material (colour and normal
+ * maps) with uWetness on top. Dry (uWetness 0) it draws exactly as before.
+ */
+export function wetMaterial(src: THREE.Material, kind: WetKind) {
+  const m = asNodeMaterial(new THREE.MeshStandardNodeMaterial(), src)
+  const w = WET[kind]
+  const up = normalWorld.y.clamp(0, 1)
+  // Faces open to the sky soak first; walls and the flanks of rocks stay a little drier.
+  const exposure = w.up ? smoothstep(0.2, 0.75, up) : mix(float(0.55), float(1), up)
+  const wet = WEATHER.wetness.mul(exposure)
+  let darken: Node = mix(float(1), float(w.dark), wet)
+  let rough: Node = mix(materialRoughness, float(w.rough), wet)
+  if (w.puddles) {
+    // Puddles on flat ground, in patches about a metre across, once the ground is soaked; rain rings on them.
+    const n = texture(grainTexture(), positionWorld.xz.div(1.6)).r
+    const puddle = smoothstep(0.6, 0.67, n).mul(smoothstep(0.975, 0.995, up)).mul(smoothstep(0.45, 0.9, WEATHER.wetness))
+    darken = darken.mul(mix(float(1), float(0.8), puddle))
+    rough = mix(rough, float(0.08), puddle)
+    const rings = ringsInRain(positionWorld.xz, length(fwidth(positionWorld.xz)))
+    m.emissiveNode = materialEmissive.add(ringGlint(rings.z.mul(puddle).mul(0.3)))
+  }
+  if (m.normalMap && w.relief < 1) {
+    // A film of water fills the fine relief as the ground soaks.
+    const nm = normalMap(texture(m.normalMap), uniform(m.normalScale).mul(mix(float(1), float(w.relief), WEATHER.wetness)))
+    nm.normalMapType = m.normalMapType
+    m.normalNode = nm
+  }
+  const base = vec4(materialColor)
+  m.colorNode = vec4(base.rgb.mul(darken), base.a)
+  m.roughnessNode = rough
+  return m
 }
 
 /**
@@ -79,10 +212,14 @@ export function waterMaterial(src: THREE.Material, waves: WaveField, river: bool
   const sB = texture(waves.texture, uvB).yz
   const far = float(1).sub(smoothstep(0.8, 3.0, fwidth(uvA).length().mul(waves.resolution)))
   const shore = smoothstep(0.02, 0.3, alpha)
-  const slope = sA.mul(river ? 0.16 : 0.11).add(sB.mul(river ? 0.07 : 0.05)).mul(far.mul(0.75).add(0.25)).mul(shore)
+  const rings = ringsInRain(wp, length(fwidth(wp))).toVar()
+  const slope = sA.mul(river ? 0.16 : 0.11).add(sB.mul(river ? 0.07 : 0.05)).mul(far.mul(0.75).add(0.25))
+    .add(rings.xy.mul(WEATHER.rain).mul(far))
+    .mul(shore)
   const nWorld = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
   const nView = normalize(cameraViewMatrix.mul(vec4(nWorld, 0)).xyz)
   m.normalNode = nView
+  m.emissiveNode = ringGlint(rings.z.mul(shore).mul(0.35))
 
   m.colorNode = vec4(rgba.rgb.mul(materialColor.rgb), 1)
   // The viewport copy runs in its node's updateBefore, which needs a live render pass: keep it out of compileAsync.
