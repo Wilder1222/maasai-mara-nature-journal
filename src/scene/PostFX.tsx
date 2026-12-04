@@ -6,6 +6,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
 import { smaa } from 'three/addons/tsl/display/SMAANode.js'
 import { LOOK } from './look'
+import { useQuality } from './quality'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL node graphs are typed loosely here */
 type Node = any
@@ -47,39 +48,48 @@ export function PostFX() {
   const scene = useThree(s => s.scene)
   const camera = useThree(s => s.camera)
 
-  const post = useMemo(() => {
+  // The 'lite' tier rebuilds the stack without the GTAO pass (its own render costs CPU as well as GPU time).
+  const lite = useQuality(s => s.quality === 'lite')
+
+  const { post, target } = useMemo(() => {
     const q = params()
-    const view = q.get('ao') ?? 'on'
+    const view = lite ? 'off' : q.get('ao') ?? 'on'
     const p = new THREE.PostProcessing(gl)
     p.outputColorTransform = false
     const scenePass = pass(scene, camera)
     postTarget.current = scenePass.renderTarget
     const color = scenePass.getTextureNode('output')
-    const depth = scenePass.getTextureNode('depth')
-    const gtao = ao(depth, null as unknown as Node, camera)
-    gtao.resolutionScale = 0.5
-    // Board units are about metres: a 0.3 radius darkens under tufts and rocks without haloing the tiles.
-    gtao.radius.value = 0.3
-    gtao.thickness.value = 1.0
-    gtao.distanceExponent.value = 1.0
-    gtao.scale.value = 1.0
-    gtao.samples.value = 12
-    const occlusion = gtao.getTextureNode().r.pow(1.4)
-    const shaded = color.rgb.mul(occlusion)
-    const hdr = view === 'off' ? color.rgb
-      : view === 'only' ? vec3(occlusion)
+    let hdr: Node = color.rgb
+    if (view !== 'off') {
+      const depth = scenePass.getTextureNode('depth')
+      const gtao = ao(depth, null as unknown as Node, camera)
+      gtao.resolutionScale = 0.5
+      // Board units are about metres: a 0.3 radius darkens under tufts and rocks without haloing the tiles.
+      gtao.radius.value = 0.3
+      gtao.thickness.value = 1.0
+      gtao.distanceExponent.value = 1.0
+      gtao.scale.value = 1.0
+      gtao.samples.value = 12
+      const occlusion = gtao.getTextureNode().r.pow(1.4)
+      const shaded = color.rgb.mul(occlusion)
+      hdr = view === 'only' ? vec3(occlusion)
         : view === 'split' ? select(screenUV.x.lessThan(0.5), color.rgb, shaded)
           : shaded
+    }
     let out: Node = renderOutput(vec4(hdr, float(1)))
     if (q.get('grade') !== 'off') out = grade(out)
     const aa = q.get('aa') ?? 'smaa'
     if (aa === 'smaa') out = smaa(out)
     else if (aa === 'fxaa') out = fxaa(out)
     p.outputNode = out
-    return p
-  }, [gl, scene, camera])
+    return { post: p, target: scenePass.renderTarget }
+  }, [gl, scene, camera, lite])
 
-  useEffect(() => () => { post.dispose(); postTarget.current = null }, [post])
+  // A rebuilt stack (quality change) has already set its own target: only clear the pointer if it is still ours.
+  useEffect(() => () => {
+    if (postTarget.current === target) postTarget.current = null
+    post.dispose()
+  }, [post, target])
   useFrame(() => { if (renderGate.open) post.render() }, 1)
   return null
 }

@@ -89,6 +89,22 @@ export async function loadBoard(m: Manifest, onProgress?: (k: number) => void) {
   return { root, routePoints }
 }
 
+/**
+ * Board pieces that never move get matrixAutoUpdate = false: the per-frame matrix update then only walks past
+ * them (it was 7% of the frame's script time). `keep` (the hazards, which fall, regrow and sink) and everything
+ * under them stay live. Safe to call again after more pieces are attached.
+ */
+export function freezeStatic(root: THREE.Object3D, keep: THREE.Object3D[]) {
+  const live = new Set<THREE.Object3D>()
+  keep.forEach(k => k.traverse(o => { live.add(o) }))
+  root.updateMatrixWorld(true)
+  root.traverse(o => {
+    if (live.has(o) || !o.matrixAutoUpdate) return
+    o.updateMatrix()
+    o.matrixAutoUpdate = false
+  })
+}
+
 /** Stage 2: more pieces into an existing board. */
 export async function loadMore(root: THREE.Object3D, urls: string[]) {
   if (!urls.length) return []

@@ -223,7 +223,8 @@ function FireFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
         <FlameCard width={0.17} height={0.3} seed={i} />
       </group>)}
     </group>
-    <pointLight ref={light} position-y={1.0} color="#ff7a2e" intensity={0} distance={4} decay={1.5} />
+    {/* Named, so the shell grass of a burning meadow takes this light too (src/scene/grass.ts). */}
+    <pointLight ref={light} name={`firelight_${h.name}`} position-y={1.0} color="#ff7a2e" intensity={0} distance={4} decay={1.5} />
   </group>
 }
 

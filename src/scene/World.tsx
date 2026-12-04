@@ -7,11 +7,12 @@ import { batchStatics, type BatchReport } from './batch'
 import { createWaveField, type WaveField } from './gpu/waves'
 import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, type SwayKind } from './gpu/materials'
 import { postTarget, renderGate } from './PostFX'
-import { afterFirstScreen, gltfLoader, animalTaps, animalWhere, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
+import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
-import { loadBoard, loadManifest, loadMore, type Manifest } from './board'
+import { freezeStatic, loadBoard, loadManifest, loadMore, type Manifest } from './board'
 import { Terrain, tilePieces } from './terrain'
-import { loadGrass } from './grass'
+import { LITE_SHELLS, loadGrass, setGrassShells } from './grass'
+import { LITE_BELOW, useQuality, type Quality } from './quality'
 import { useGame } from '../store/game'
 import { asset } from '../asset'
 import { sfx } from '../audio/sound'
@@ -51,6 +52,7 @@ const isLeaf = (m: THREE.Material) => /^MATX_Leaves/.test(m.name)
  */
 export function useWorld() {
   const gl = useThree(s => s.gl) as unknown as WebGPURenderer
+  const scene = useThree(s => s.scene)
   const [data, setData] = useState<WorldData | null>(null)
   const setStatus = useGame(s => s.setStatus)
   useEffect(() => {
@@ -76,6 +78,9 @@ export function useWorld() {
       const waves = createWaveField(gl)
       applyShaderComponents(diorama.root, waves)
       useGame.getState().registerHazards(diorama.hazards.map(h => ({ name: h.name, kind: h.kind, tile: h.tile, damaged: false })))
+      // Hazards fall, regrow and sink; the jeep is driven (Jeep.tsx detaches it). The rest of the board stays put.
+      const moving = () => [...diorama.hazards.map(h => h.object), ...(diorama.jeep ? [diorama.jeep] : [])]
+      freezeStatic(diorama.root, moving())
       setStatus('loading', '准备着色器…')
       const base: WorldData = { diorama, route, scatter: null, grass: null, waves, batches, manifest, stage: 1, terrain }
       setData(base)
@@ -95,17 +100,19 @@ export function useWorld() {
       }
       const [scatter, grass] = await Promise.all([
         loadScatter(),
-        componentOn('grass') ? loadGrass(diorama.root, manifest.plates ?? []).catch(() => null) : Promise.resolve(null),
+        componentOn('grass') ? loadGrass(diorama.root, manifest.plates ?? [], scene).catch(() => null) : Promise.resolve(null),
       ])
       if (!alive) return
       // In the board's own space (loadGrass builds it there), hidden until the stage 2 compile is done.
       if (grass) diorama.root.add(grass)
+      freezeStatic(diorama.root, moving())
+      if (scatter) freezeStatic(scatter, [])
       setData({ ...base, scatter, grass, stage: 2 })
     })().catch(err => {
       if (alive) setStatus('missing', String(err?.message ?? err))
     })
     return () => { alive = false }
-  }, [setStatus, gl])
+  }, [setStatus, gl, scene])
   // Stage 2 replaces `data` but keeps the same wave field: dispose it only when the field itself goes.
   const waves = data?.waves
   useEffect(() => () => waves?.dispose(), [waves])
@@ -267,8 +274,41 @@ async function precompile(gl: WebGPURenderer, scene: THREE.Scene, camera: THREE.
   try { await job } finally { compiling--; renderGate.open = compiling === 0 }
 }
 
+/**
+ * Drops to the 'lite' render tier (src/scene/quality.ts) when the frame rate stays under LITE_BELOW for three
+ * 3-second windows in a row, once stage 2 is in and has settled for 3 s, so a short dip (another program busy
+ * for a moment) does not cost the full look. A window with a long frame (a pipeline built on first sight, a
+ * hidden tab coming back) does not count. Automatic mode only, and only downwards.
+ */
+function useQualityWatch(stage: 1 | 2, grass: THREE.Group | null) {
+  const w = useRef({ t: 0, n: 0, long: false, low: 0, since: Infinity })
+  useEffect(() => { if (stage === 2) w.current.since = performance.now() }, [stage])
+  useEffect(() => {
+    const apply = (q: Quality) => setGrassShells(grass, q === 'lite' ? LITE_SHELLS : Infinity)
+    apply(useQuality.getState().quality)
+    return useQuality.subscribe(s => apply(s.quality))
+  }, [grass])
+  useFrame((_, dt) => {
+    const q = useQuality.getState()
+    if (!q.auto || q.quality === 'lite' || !renderGate.open || performance.now() - w.current.since < 3000) return
+    const s = w.current
+    s.t += dt
+    s.n++
+    if (dt > 0.25) s.long = true
+    if (s.t < 3) return
+    const fps = s.n / s.t
+    if (!s.long) s.low = fps < LITE_BELOW ? s.low + 1 : 0
+    s.t = 0; s.n = 0; s.long = false
+    if (s.low >= 3) {
+      console.info(`quality: lite (${fps.toFixed(0)} fps)`)
+      q.setQuality('lite')
+    }
+  })
+}
+
 export function World({ data, children }: { data: WorldData; children?: ReactNode }) {
   const { diorama, route, scatter, waves } = data
+  useQualityWatch(data.stage, data.grass)
   const press = useRef({ x: 0, y: 0 })
   const trapTimer = useRef(25 + Math.random() * 20)
   const { camera, size } = useThree()
@@ -278,6 +318,14 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
 
   // FFT ripples for every water sheet (compute shaders on WebGPU, CPU on the WebGL2 fallback).
   useFrame(({ clock }) => { if (renderGate.open) waves.update(clock.elapsedTime) })
+
+  // The scene root never moves; recomposing it every frame would force a world-matrix update of the whole
+  // tree, frozen board pieces included (see freezeStatic). Moving objects still update themselves.
+  useLayoutEffect(() => {
+    scene.updateMatrix()
+    scene.matrixAutoUpdate = false
+    return () => { scene.matrixAutoUpdate = true }
+  }, [scene])
 
   // Pipelines first, then a few frames behind the veil (shadow and late pipelines), then the scene.
   const warm = useRef<{ frames: number; calm: number } | null>(null)
@@ -333,6 +381,10 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
         const p = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).project(camera)
         return { x: ((p.x + 1) / 2) * size.width, y: ((1 - p.y) / 2) * size.height }
       },
+      /** The three.js scene (for the test script's mesh list). */
+      scene() { return scene },
+      /** Render tier now ('high' or 'lite') and whether the app may still change it. */
+      quality() { const q = useQuality.getState(); return { quality: q.quality, auto: q.auto } },
       /** Material settings of every mesh whose material name matches. */
       materials(match: string) {
         let root: THREE.Object3D = diorama.root
@@ -415,6 +467,8 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       damage(name: string) { useGame.getState().damage(name); return useGame.getState().hazards[name]?.damaged ?? false },
       /** The game store, for UI checks (open a card, stamp the passport, ...). */
       game: useGame,
+      /** An animal's reaction phase, mood and current clip. */
+      probe(id: string) { return animalProbes.get(id)?.() ?? null },
       /** Same as tapping the animal. */
       tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
       /** World position of each species' lead animal now (they roam), and how far it is from its spot. */
@@ -524,7 +578,9 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
     game.travelTo(tile)
   }
 
-  return <group onPointerDown={onDown} onClick={onClick}>
+  // matrixAutoUpdate off: a wrapper that recomposes its matrix every frame forces every frozen piece under it
+  // to recompute its world matrix too.
+  return <group onPointerDown={onDown} onClick={onClick} matrixAutoUpdate={false}>
     <primitive object={diorama.root} />
     {scatter && <primitive object={scatter} />}
     {/* A fresh array per render, so the props that stage 2 adds get their effects (keyed by name). */}

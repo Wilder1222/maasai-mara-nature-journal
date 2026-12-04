@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu'
 import {
-  Fn, cos, dot, float, floor, fract, fwidth, instanceIndex, length, max, mix, normalLocal, positionLocal,
+  Fn, cos, dot, float, floor, fract, fwidth, instanceIndex, length, lights, max, mix, normalLocal, positionLocal,
   positionWorld, select, sin, smoothstep, step, texture, time, uniform, uv, varying, vec2, vec3,
 } from 'three/tsl'
 import { WIND } from './gpu/materials'
@@ -20,8 +20,24 @@ type Node = any
 export const GRASS = {
   /** Blade height at mask 1, in board units (the 3D tufts are 0.1-0.2). */
   height: uniform(0.1),
+  /** Shells drawn (the instance count of each grass mesh follows it): fewer in the 'lite' tier. */
+  shells: uniform(10),
 }
-const SHELLS = 12
+/** Shells in the 'lite' render tier (src/scene/quality.ts). */
+export const LITE_SHELLS = 6
+/*
+ * Cost (Intel Arc iGPU, 1600x900, WebGPU, zebra meadow filling the view): every shell runs the full lit shader,
+ * so the light count and the shell count set the price. All 8 scene lights and 12 shells: 48 fps; the sky lights
+ * only (sun with its shadow, fill, sky) and 10 shells: 66-70 fps, the same colour (Lab L 66.8 both). Lambert
+ * shading saves another 10 fps but darkens the meadow by 10 L (it has no rough sheen), so it is not used.
+ * Debug A/B: ?debug&shells=12&gmat=std|lambert&glights=all|sky.
+ */
+const Q = new URLSearchParams(location.search)
+const DBG = Q.has('debug')
+const SHELLS = DBG && Q.get('shells') ? Math.max(2, Number(Q.get('shells'))) : 10
+GRASS.shells.value = SHELLS
+const GMAT = (DBG && Q.get('gmat')) || 'std'
+const GLIGHTS = (DBG && Q.get('glights')) || 'sky'
 
 interface Mask { tex: THREE.Texture; px: Uint8ClampedArray; w: number; h: number }
 
@@ -114,17 +130,17 @@ const blades = Fn(([q, h, mask, cells, lo, hi, rad, px]: Node[]) => {
   return vec3(hit, r3, rel.clamp(0, 1))
 })
 
-function shellMaterial(groundMat: THREE.MeshStandardMaterial, mask: THREE.Texture) {
-  const m = new THREE.MeshStandardNodeMaterial()
+function shellMaterial(groundMat: THREE.MeshStandardMaterial, mask: THREE.Texture, sky: THREE.Light[]) {
+  const m = GMAT === 'lambert' ? new THREE.MeshLambertNodeMaterial() : new THREE.MeshStandardNodeMaterial()
   m.name = `grass_${groundMat.name}`
-  m.roughness = 0.92
-  m.metalness = 0
+  if (m instanceof THREE.MeshStandardNodeMaterial) { m.roughness = 0.92; m.metalness = 0 }
+  if (GLIGHTS === 'sky' && sky.length) m.lightsNode = lights(sky)
   m.side = THREE.FrontSide
   // No depth writes: GTAO reads the depth buffer, and thousands of blade edges in it come out as dark speckles.
   // The grass is drawn after the other opaque objects (renderOrder 1), so it still hides behind animals and
   // props and in front of their feet, and its shells go bottom first (instance 0), each painting over the last.
   m.depthWrite = false
-  const level = varying(float(instanceIndex).add(1).div(SHELLS), 'vGrassLevel')
+  const level = varying(float(instanceIndex).add(1).div(GRASS.shells), 'vGrassLevel')
   m.positionNode = Fn(() => {
     const p = positionLocal.add(normalLocal.mul(GRASS.height.mul(level)))
     const w = windAt(p.xz, level)
@@ -162,10 +178,19 @@ function shellMaterial(groundMat: THREE.MeshStandardMaterial, mask: THREE.Textur
  * Builds the grass for every plate with a mask (manifest plates[].grass). Returns a hidden group: the caller
  * shows it once its pipelines are compiled.
  */
-export async function loadGrass(root: THREE.Object3D, plates: { tile: string; grass?: string }[]) {
+export async function loadGrass(root: THREE.Object3D, plates: { tile: string; grass?: string }[], scene: THREE.Object3D) {
   const group = new THREE.Group()
   group.name = 'grass'
   group.visible = false
+  // The sun, the fill and the sky light; the camp, campfire and jeep lights are off most of the time and far from
+  // the meadows. A meadow with a wildfire spot (grass_<tile>) also takes that fire's light.
+  const sky: THREE.Light[] = []
+  const fires = new Map<string, THREE.Light>()
+  scene.traverse(o => {
+    if ((o as THREE.DirectionalLight).isDirectionalLight || (o as THREE.HemisphereLight).isHemisphereLight) sky.push(o as THREE.Light)
+    const f = /^firelight_grass_([a-z]+)/.exec(o.name)
+    if (f && (o as THREE.Light).isLight) fires.set(f[1], o as THREE.Light)
+  })
   const jobs = plates.filter(p => p.grass).map(async p => {
     const ground = root.getObjectByName(`ground_${p.tile}`) as THREE.Mesh | undefined
     const mat = ground?.material as THREE.MeshStandardMaterial | undefined
@@ -173,7 +198,8 @@ export async function loadGrass(root: THREE.Object3D, plates: { tile: string; gr
     const mask = await loadMask(p.grass!)
     const faces = grassFaces(ground, mask, root)
     if (!faces) return
-    const inst = new THREE.InstancedMesh(faces.geo, shellMaterial(mat, mask.tex) as unknown as THREE.Material, SHELLS)
+    const fire = fires.get(p.tile)
+    const inst = new THREE.InstancedMesh(faces.geo, shellMaterial(mat, mask.tex, fire ? [...sky, fire] : sky) as unknown as THREE.Material, SHELLS)
     inst.name = `grass_${p.tile}`
     inst.renderOrder = 1
     inst.receiveShadow = true
@@ -184,4 +210,11 @@ export async function loadGrass(root: THREE.Object3D, plates: { tile: string; gr
   })
   await Promise.all(jobs.map(j => j.catch(err => console.warn('grass', err))))
   return group.children.length ? group : null
+}
+
+/** Draws n shells (at most the count the meshes were built with) spread over the full blade height. */
+export function setGrassShells(group: THREE.Object3D | null, n: number) {
+  const k = Math.max(2, Math.min(SHELLS, Math.round(n)))
+  GRASS.shells.value = k
+  group?.children.forEach(c => { if ((c as THREE.InstancedMesh).isInstancedMesh) (c as THREE.InstancedMesh).count = k })
 }

@@ -6,7 +6,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { SPECIES, SPECIES_BY_ID, type SpeciesId } from '../data/species'
 import type { Diorama, Spot } from './parse'
-import { afterFirstScreen, animalTaps, animalWhere, disposeObject, gltfLoader, spawnEffect } from './runtime'
+import { afterFirstScreen, animalProbes, animalTaps, animalWhere, disposeObject, gltfLoader, spawnEffect } from './runtime'
 import type { Terrain } from './terrain'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -23,18 +23,22 @@ const HEIGHT: Record<SpeciesId, number> = {
 type Phase = 'idle' | 'curious' | 'temperament' | 'cooldown'
 type Motion = 'none' | 'charge' | 'circle' | 'sprint' | 'hop' | 'perch' | 'dive' | 'step' | 'rear'
 
-interface Move { motion: Motion; duration: number; distance?: number; clip?: 'calm' | 'angry' | 'walk'; herd?: boolean }
+/** clip: the reaction clip (ReactCalm / ReactAngry); loop: repeat it for the whole move (a run cycle). */
+interface Move { motion: Motion; duration: number; distance?: number; clip?: 'calm' | 'angry' | 'walk'; loop?: boolean; herd?: boolean }
 const MOVES: Record<SpeciesId, Record<Mood, Move>> = {
   elephant: { calm: { motion: 'none', duration: 2.2, clip: 'calm' }, angry: { motion: 'charge', distance: 0.7, duration: 2.8, clip: 'angry' } },
   giraffe: { calm: { motion: 'none', duration: 2.4, clip: 'calm' }, angry: { motion: 'rear', duration: 3.0, clip: 'angry' } },
   lion: { calm: { motion: 'none', duration: 2.4, clip: 'calm' }, angry: { motion: 'rear', duration: 2.6, clip: 'angry' } },
   rhino: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'charge', distance: 1.2, duration: 3.2, clip: 'angry' } },
-  leopard: { calm: { motion: 'none', duration: 2.2, clip: 'calm' }, angry: { motion: 'perch', duration: 5.0, clip: 'walk' } },
+  // The threat clip carries the leap into the tree (the leopard then hides in the canopy, eyes glowing).
+  leopard: { calm: { motion: 'none', duration: 2.2, clip: 'calm' }, angry: { motion: 'perch', duration: 5.0, clip: 'angry' } },
   zebra: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'circle', distance: 0.45, duration: 2.8, clip: 'angry', herd: true } },
-  cheetah: { calm: { motion: 'hop', duration: 3.2, clip: 'calm' }, angry: { motion: 'sprint', distance: 1.4, duration: 3.4, clip: 'walk' } },
+  // ReactAngry is a 0.53 s gallop cycle (canine 33): looped for the sprint.
+  cheetah: { calm: { motion: 'hop', duration: 3.2, clip: 'calm' }, angry: { motion: 'sprint', distance: 1.4, duration: 3.4, clip: 'angry', loop: true } },
   hippo: { calm: { motion: 'dive', duration: 2.4, clip: 'calm' }, angry: { motion: 'rear', duration: 2.6, clip: 'angry' } },
   buffalo: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'step', distance: 0.35, duration: 3.0, clip: 'angry', herd: true } },
-  wildebeest: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'step', distance: 0.8, duration: 3.0, clip: 'walk', herd: true } },
+  // As the buffalo: ReactAngry (1.4 s) on the way out, then the walk back.
+  wildebeest: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'step', distance: 0.8, duration: 3.0, clip: 'angry', herd: true } },
 }
 
 type ClipKey = 'idle' | 'calm' | 'angry' | 'walk'
@@ -132,10 +136,10 @@ function crossTo(inst: Instance, key: ClipKey, { once = false, timeScale = 1, fa
   return true
 }
 
-function playOnce(inst: Instance, which: 'calm' | 'angry' | 'walk' | undefined) {
+function playOnce(inst: Instance, which: 'calm' | 'angry' | 'walk' | undefined, loop = false) {
   if (!which) return
   inst.backing = false
-  crossTo(inst, which, { once: which !== 'walk', fade: 0.2 })
+  crossTo(inst, which, { once: !loop && which !== 'walk', fade: 0.2 })
 }
 
 function backToIdle(inst: Instance) {
@@ -232,12 +236,15 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
     f.dur = move.motion === 'none' && clip ? THREE.MathUtils.clamp(clip.duration, 1.5, 4.5) : move.duration
     // A reaction starts where the animal stands: it stops roaming first.
     instances.forEach(i => { i.roam.target = null })
-    playOnce(lead, move.clip)
-    if (move.herd) instances.slice(1).forEach(i => playOnce(i, move.clip))
+    playOnce(lead, move.clip, move.loop)
+    if (move.herd) instances.slice(1).forEach(i => playOnce(i, move.clip, move.loop))
     lead.home.updateWorldMatrix(true, false)
     const at = lead.home.getWorldPosition(tmp.v).clone()
     const head = at.clone().setY(at.y + HEIGHT[id] * spot.scale * 0.95)
     fxFor(id, mood, at, head)
+    // A sprint kicks up a dust trail behind the runner: one effect whose bits leave one by one from its feet.
+    if (move.motion === 'sprint') spawnEffect({ kind: 'burst', position: at, color: '#e0b56b', count: 48, size: 0.025, spread: 0.4,
+      speed: 0.6, duration: 0.8, follow: lead.pivot, emit: f.dur })
   }
 
   const tap = () => {
@@ -261,7 +268,9 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
 
   useEffect(() => {
     animalTaps.set(id, tap)
-    return () => { animalTaps.delete(id) }
+    animalProbes.set(id, () => ({ phase: fsm.current.phase, mood: fsm.current.mood, clip: instances[0].current,
+      clips: Object.keys(instances[0].actions), model: !!src }))
+    return () => { animalTaps.delete(id); animalProbes.delete(id) }
   })
 
   /**
@@ -382,10 +391,6 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
       const a = ease(k) * Math.PI * 2
       p.position.set(Math.sin(a) * d, move.motion === 'circle' ? Math.abs(Math.sin(now * 16)) * 0.03 : 0, (1 - Math.cos(a)) * d * 0.8)
       p.rotation.y = a
-      if (move.motion === 'sprint' && Math.random() < 0.25) {
-        const w = inst.home.localToWorld(p.position.clone())
-        spawnEffect({ kind: 'burst', position: w, color: '#e0b56b', count: 4, size: 0.025, spread: 0.4, speed: 0.6, duration: 0.8 })
-      }
       break
     }
     case 'hop': case 'perch': {

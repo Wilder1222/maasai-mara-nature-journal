@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { PMREMGenerator, type WebGPURenderer } from 'three/webgpu'
 import type { Period } from '../store/game'
 import { FLAME, WIND } from './gpu/materials'
+import { useQuality } from './quality'
 import { LOOK, NIGHT_LIGHTS } from './look'
 import { FlameCard } from './Flames'
 
@@ -138,6 +139,21 @@ export function Atmosphere({ period, bounds, campfire }: { period: Period; bound
   useEffect(() => {
     scene.fog = new THREE.Fog(look.fog, 45, 120)
   }, [scene, look.fog])
+
+  // The sun's shadow map: every frame, or every 2nd frame in the 'lite' tier (it is a second render of every
+  // caster). Debug: ?debug&shadowrate=N.
+  const lite = useQuality(s => s.quality === 'lite')
+  const shadowRate = useMemo(() => {
+    const q = new URLSearchParams(location.search)
+    return q.has('debug') && q.get('shadowrate') ? Math.max(1, Number(q.get('shadowrate'))) : lite ? 2 : 1
+  }, [lite])
+  const frame = useRef(0)
+  useFrame(() => {
+    const s = sun.current?.shadow
+    if (!s) return
+    s.autoUpdate = shadowRate <= 1
+    if (shadowRate > 1 && frame.current++ % shadowRate === 0) s.needsUpdate = true
+  })
 
   // Ease light colours and directions when the period changes.
   const tmp = useMemo(() => ({ c: new THREE.Color(), v: new THREE.Vector3() }), [])

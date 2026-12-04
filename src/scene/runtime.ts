@@ -46,6 +46,9 @@ export interface EffectSpec {
   speed?: number
   gravity?: number
   height?: number
+  /** A trail: the bits leave one by one over `emit` seconds from where `follow` is then (world position). */
+  follow?: THREE.Object3D
+  emit?: number
 }
 
 export interface ActiveEffect extends EffectSpec { id: number; born: number }
@@ -63,6 +66,9 @@ export function onEffect(l: Listener) { listeners.add(l); return () => { listene
 
 /** Tap handlers registered by each animal so the scene-level click router can reach them. */
 export const animalTaps = new Map<string, () => void>()
+
+/** Each animal's reaction state and current clip, for the ?debug helpers and the acceptance script. */
+export const animalProbes = new Map<string, () => { phase: string; mood: string; clip: string | null; clips: string[]; model: boolean }>()
 
 /** Where each species' lead animal is now (it roams its plate), for the camera and the debug helpers. */
 export const animalWhere = new Map<string, THREE.Vector3>()

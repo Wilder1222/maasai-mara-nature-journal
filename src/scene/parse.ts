@@ -40,6 +40,9 @@ export interface Diorama {
   campfire: THREE.Vector3 | null
 }
 
+/** Pieces that receive shadows but cast none (see where it is used). */
+const NO_CAST = /^(road|path|water|wall|board_base)(_|$)/i
+
 const hazardKind = (name: string): HazardKind | null => {
   if (/^tree_/i.test(name)) return 'tree'
   if (/^water_/i.test(name)) return 'water'
@@ -143,7 +146,9 @@ export function parseDiorama(root: THREE.Object3D): Diorama {
       if (/^fire_camp/i.test(name)) d.campfire = new THREE.Vector3(center.x, box.min.y, center.z)
     }
     const mesh = o as THREE.Mesh
-    if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true }
+    // Flat or hidden pieces cast no visible shadow (road ribbons, water sheets, the outer strata walls, the base
+    // slab) and only cost a draw in the shadow pass. Water must not: it would shade its own bed.
+    if (mesh.isMesh) { mesh.castShadow = !NO_CAST.test(name) && !NO_CAST.test(o.parent?.name ?? ''); mesh.receiveShadow = true }
   })
   hidden.forEach(o => { o.visible = false })
   for (const [id, tile] of d.tiles) {
