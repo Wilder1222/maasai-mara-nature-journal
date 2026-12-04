@@ -470,7 +470,7 @@ const ALBEDO: Partial<Record<SpeciesId, number>> = {
   elephant: 0.75, giraffe: 1.6, lion: 1.1, rhino: 0.6, leopard: 1.35,
   cheetah: 1.6, hippo: 0.8, buffalo: 2.2, zebra: 1.35, wildebeest: 1.4,
 }
-const albedoFor = (id: string) => {
+export const albedoFor = (id: string) => {
   const q = new URLSearchParams(location.search)
   const k = q.has('debug') ? Number(q.get('albedo')) : NaN
   return Number.isFinite(k) && k > 0 ? k : ALBEDO[id as SpeciesId] ?? 1

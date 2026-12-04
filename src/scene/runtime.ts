@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { useGame } from '../store/game'
 
@@ -75,6 +75,28 @@ export const animalWhere = new Map<string, THREE.Vector3>()
 
 /** State of the P2 creatures (Extras.tsx), for the ?debug helpers; null until they are set up. */
 export const extrasProbe: { get: () => unknown } = { get: () => null }
+
+/** State of the migration herd (Herd.tsx), for the ?debug helpers (dump: route and every boid); null until it is set up. */
+export const herdProbe: { get: () => unknown; dump: () => unknown } = { get: () => null, dump: () => null }
+
+/** Where the migration herd is swimming across the river now (null when nobody is in the water): the crocodile heads there. */
+export const herdState: { crossing: THREE.Vector3 | null } = { crossing: null }
+
+const shared = new Map<string, Promise<GLTF>>()
+/**
+ * One download and parse for a model file that two parts of the scene use (the gazelle: the P2 herd of five and the
+ * migration herd's far mesh). `prepare` (colour fixes on the shared materials) runs once, before anyone gets it.
+ */
+export function loadShared(url: string, prepare?: (g: GLTF) => void): Promise<GLTF> {
+  let p = shared.get(url)
+  if (!p) {
+    p = gltfLoader.loadAsync(url).then(g => { prepare?.(g); return g })
+    p.catch(() => shared.delete(url))
+    shared.set(url, p)
+  }
+  return p
+}
+export function forgetShared(url: string) { shared.delete(url) }
 
 export type PickTag =
   | { kind: 'animal'; id: string }

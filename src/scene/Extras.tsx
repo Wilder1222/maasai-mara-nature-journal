@@ -8,7 +8,7 @@ import type { Diorama, Route } from './parse'
 import type { Terrain } from './terrain'
 import { walkable } from './Animals'
 import { precompile } from './World'
-import { afterFirstScreen, animalProbes, animalTaps, animalWhere, disposeObject, extrasProbe, gltfLoader, jeepState, spawnEffect } from './runtime'
+import { afterFirstScreen, animalProbes, animalTaps, animalWhere, disposeObject, extrasProbe, forgetShared, herdState, jeepState, loadShared, spawnEffect } from './runtime'
 import { useQuality } from './quality'
 import { useGame } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -65,6 +65,11 @@ const SAY: Record<ExtraId, { calm: string; angry: string }> = {
  */
 const TINT: Partial<Record<ExtraId, [number, number, number]>> = {
   crocodile: [0.4, 0.5, 0.26], gazelle: [1.15, 0.98, 0.72], vulture: [0.85, 0.82, 0.78],
+}
+/** TINT on a freshly loaded creature model (its clones share the materials, so once per file). */
+export function tintExtra(id: string, g: GLTF) {
+  const k = TINT[id as ExtraId]
+  if (k) g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m?.color) m.color.multiply(new THREE.Color(...k)) })
 }
 /** How far the crocodile's base sits under the water surface: its back and eyes stay above. */
 const CROC_SINK = 0.14
@@ -268,8 +273,11 @@ class ExtrasWorld {
     this.all.push(c)
   }
 
+  /** A swim 0.5-1.8 away in open water; while the migration herd crosses, the one that gets closest to it. */
   private crocTarget(p: THREE.Vector3) {
     const hippo = animalWhere.get('hippo')
+    const lure = herdState.crossing
+    let best: THREE.Vector3 | null = null, bestD = Infinity
     for (let n = 0; n < 16; n++) {
       const q = this.pool[Math.floor(Math.random() * this.pool.length)]
       const dd = Math.hypot(q.x - p.x, q.z - p.z)
@@ -277,9 +285,13 @@ class ExtrasWorld {
       if (hippo && Math.hypot(q.x - hippo.x, q.z - hippo.z) < 0.8) continue
       let ok = true
       for (let i = 1, m = Math.ceil(dd / 0.08); i <= m && ok; i++) ok = this.swimSpot(p.x + ((q.x - p.x) * i) / m, p.z + ((q.z - p.z) * i) / m, 0.1)
-      if (ok) return q.clone()
+      if (!ok) continue
+      if (!lure) return q.clone()
+      // Close in, but stop short of the swimming herd.
+      const dl = Math.abs(Math.hypot(q.x - lure.x, q.z - lure.z) - 0.7)
+      if (dl < bestD) { bestD = dl; best = q }
     }
-    return null
+    return best ? best.clone() : null
   }
 
   private updateCroc(dt: number) {
@@ -696,11 +708,9 @@ export function Extras({ diorama, route, terrain, urls }: { diorama: Diorama; ro
         const u = urls[id]
         if (!u) return null
         try {
-          const g = await gltfLoader.loadAsync(asset(u))
+          // Shared: the migration herd (Herd.tsx) uses the gazelle's far mesh too.
+          const g = await loadShared(asset(u), m => tintExtra(id, m))
           loaded.push(g)
-          // Clones share these materials, so this runs once per creature kind.
-          const k = TINT[id]
-          if (k) g.scene.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if ((o as THREE.Mesh).isMesh && m?.color) m.color.multiply(new THREE.Color(...k)) })
           return [id, g] as const
         } catch (err) {
           console.warn(`extra model ${id}`, err)
@@ -709,7 +719,11 @@ export function Extras({ diorama, route, terrain, urls }: { diorama: Diorama; ro
       }))
       if (alive) setSrcs(Object.fromEntries(got.filter(e => e !== null)) as Partial<Record<ExtraId, GLTF>>)
     })()
-    return () => { alive = false; loaded.forEach(g => disposeObject(g.scene)) }
+    return () => {
+      alive = false
+      loaded.forEach(g => disposeObject(g.scene))
+      IDS.forEach(id => { if (urls[id]) forgetShared(asset(urls[id])) })
+    }
   }, [urls])
 
   const world = useMemo(() => (srcs ? new ExtrasWorld(srcs, diorama, route, terrain) : null), [srcs, diorama, route, terrain])

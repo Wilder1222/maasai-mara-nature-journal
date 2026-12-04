@@ -8,7 +8,7 @@ import { createWaveField, type WaveField } from './gpu/waves'
 import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, WEATHER, wetMaterial, type SwayKind, type WetKind } from './gpu/materials'
 import { SKY } from './Atmosphere'
 import { postTarget, renderGate } from './PostFX'
-import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, extrasProbe, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
+import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, extrasProbe, herdProbe, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
 import { freezeStatic, loadBoard, loadManifest, loadMore, type Manifest } from './board'
 import { Terrain, tilePieces } from './terrain'
@@ -488,6 +488,10 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
       /** The P2 creatures: ready, where the crocodile is, what the herd and the crew are doing, LOD use. */
       extras() { return extrasProbe.get() },
+      /** The migration herd: backend, count, lap and phase, open fords, how many migrate / wait / swim / are on the far bank. */
+      herd() { return herdProbe.get() },
+      /** The herd's route (waypoints, gates, home) and every boid's position and state, for a top-down map. */
+      herdDump() { return herdProbe.dump() },
       /** Time of day and weather: the chosen hour and weather, the hour shown on the sun track, the eased uniforms. */
       weather() {
         const s = useGame.getState()
