@@ -22,6 +22,7 @@ export class Terrain {
   private height_ = new Float32Array(0)
   private tile_ = new Uint8Array(0)
   private water_ = new Uint8Array(0)
+  private waterY_ = new Float32Array(0)
   private tiles: string[] = ['']
 
   constructor(root: THREE.Object3D) {
@@ -46,8 +47,9 @@ export class Terrain {
     this.height_ = new Float32Array(this.W * this.H).fill(NaN)
     this.tile_ = new Uint8Array(this.W * this.H)
     this.water_ = new Uint8Array(this.W * this.H)
+    this.waterY_ = new Float32Array(this.W * this.H).fill(NaN)
     for (const [m, t] of grounds) this.raster(m, (k, y) => { if (!(y <= this.height_[k])) { this.height_[k] = y; this.tile_[k] = t } })
-    for (const m of waters) this.raster(m, k => { this.water_[k] = 1 })
+    for (const m of waters) this.raster(m, (k, y) => { this.water_[k] = 1; if (!(y <= this.waterY_[k])) this.waterY_[k] = y })
   }
 
   /** Calls `put(cell, height)` for every grid cell centre covered by the mesh's triangles (seen from above). */
@@ -89,6 +91,13 @@ export class Terrain {
   }
 
   waterAt(x: number, z: number) { const k = this.cell(x, z); return k >= 0 && this.water_[k] === 1 }
+
+  /** Water surface height at (x, z), or null where there is no water (the crocodile swims at it). */
+  waterLevel(x: number, z: number): number | null {
+    const k = this.cell(x, z)
+    if (k < 0 || this.water_[k] !== 1 || Number.isNaN(this.waterY_[k])) return null
+    return this.waterY_[k]
+  }
 
   /** Ground height at (x, z), bilinear between cell centres; null off the plates. */
   height(x: number, z: number): number | null {

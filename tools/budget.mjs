@@ -24,8 +24,14 @@ function glb(file) {
     const n = p.indices !== undefined ? j.accessors[p.indices].count : j.accessors[p.attributes.POSITION].count
     return a + n / 3
   }, 0))
-  let tris = 0, skinned = 0
-  for (const n of j.nodes ?? []) if (n.mesh !== undefined) { tris += meshTris[n.mesh]; if (n.skin !== undefined) skinned++ }
+  // lodTris: skinned far-view meshes named *_lod (gazelle, vulture), listed apart from the body.
+  let tris = 0, skinned = 0, lodTris = 0
+  for (const n of j.nodes ?? []) if (n.mesh !== undefined) {
+    tris += meshTris[n.mesh]
+    if (n.skin === undefined) continue
+    if (/_lod$/i.test(n.name ?? '')) lodTris += meshTris[n.mesh]
+    else skinned++
+  }
   // Image sizes from the WebP / PNG headers inside the binary chunk.
   const images = (j.images ?? []).map(im => {
     const bv = j.bufferViews[im.bufferView]
@@ -41,7 +47,7 @@ function glb(file) {
     return { w, h, mime: im.mimeType, bytes: bv.byteLength }
   })
   const maxTex = images.reduce((a, i) => Math.max(a, i.w, i.h), 0)
-  return { bytes: b.length, tris: Math.round(tris), skinned, images, maxTex, clips: (j.animations ?? []).map(a => a.name) }
+  return { bytes: b.length, tris: Math.round(tris), lodTris: Math.round(lodTris), skinned, images, maxTex, clips: (j.animations ?? []).map(a => a.name) }
 }
 
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(d => d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)])
@@ -53,8 +59,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PUB, 'manifest.json'), 'ut
 // Budgets (docs/交付目标提示词.md section 5 and plan 8.3).
 const budget = f => {
   if (f.startsWith('plates/')) return { tris: f.includes('plate_02') ? [8000, 20000] : [8000, 15000] }
-  if (f.startsWith('animals/') && !/lod|vulture|gazelle|crocodile|explorer/.test(f)) return { tris: [8000, 12000], mb: 1.5 }
-  if (/jeep|balloon|camp/.test(f)) return { tris: [4000, 8000], perPiece: true }
+  if (f.startsWith('animals/') && !/_lod\.glb$/.test(f)) return { tris: [8000, 12000], mb: 1.5 }
+  if (/jeep|balloon|camp|signs/.test(f)) return { tris: [4000, 8000], perPiece: true }
   return {}
 }
 
@@ -66,12 +72,13 @@ for (const r of rows.sort((a, b) => a.file.localeCompare(b.file))) {
   let rule = ''
   if (bd.tris) {
     rule = `${bd.tris[0] / 1000}k–${bd.tris[1] / 1000}k 面` + (bd.mb ? `，≤ ${bd.mb} MB` : '')
-    const t = r.file.startsWith('animals/') ? r.tris / Math.max(1, r.skinned || 1) : r.tris
+    const t = r.file.startsWith('animals/') ? (r.tris - r.lodTris) / Math.max(1, r.skinned || 1) : r.tris
     const okT = bd.perPiece ? true : t >= bd.tris[0] * 0.95 && t <= bd.tris[1]
     const okM = bd.mb ? r.bytes <= bd.mb * 1048576 : true
     verdict = okT && okM ? '✅' : '❌'
   }
-  out.push(`| ${r.file} | ${kb(r.bytes)} | ${r.tris} | ${r.maxTex || '-'} | ${rule} | ${verdict} |`)
+  const tris = r.lodTris && r.lodTris < r.tris ? `${r.tris - r.lodTris} + LOD ${r.lodTris}` : r.tris
+  out.push(`| ${r.file} | ${kb(r.bytes)} | ${tris} | ${r.maxTex || '-'} | ${rule} | ${verdict} |`)
 }
 
 // First screen: what the app loads before the veil lifts (manifest stage 1 + jeep + the first 3 animals).

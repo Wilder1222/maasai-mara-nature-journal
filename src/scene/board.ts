@@ -19,6 +19,8 @@ export interface Manifest {
   props?: string[]
   repair?: { stump?: string }
   animals?: string[]
+  /** P2 creatures (Extras.tsx), loaded after the animals: id -> url (crocodile, gazelle, vulture, explorer_f/m). */
+  extras?: Record<string, string>
   scatter?: string
 }
 

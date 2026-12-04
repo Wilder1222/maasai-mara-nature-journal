@@ -7,7 +7,7 @@ import { batchStatics, type BatchReport } from './batch'
 import { createWaveField, type WaveField } from './gpu/waves'
 import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, type SwayKind } from './gpu/materials'
 import { postTarget, renderGate } from './PostFX'
-import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
+import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, extrasProbe, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
 import { freezeStatic, loadBoard, loadManifest, loadMore, type Manifest } from './board'
 import { Terrain, tilePieces } from './terrain'
@@ -240,7 +240,8 @@ async function loadScatter(): Promise<THREE.Group | null> {
  */
 let compiling = 0
 
-async function precompile(gl: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera) {
+/** Also used by Extras.tsx, whose creatures arrive after the stage 2 compile. */
+export async function precompile(gl: WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera) {
   const culled: THREE.Object3D[] = []
   const hidden: THREE.Object3D[] = []
   const prev = gl.getRenderTarget()
@@ -469,8 +470,10 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       game: useGame,
       /** An animal's reaction phase, mood and current clip. */
       probe(id: string) { return animalProbes.get(id)?.() ?? null },
-      /** Same as tapping the animal. */
+      /** Same as tapping the animal (also crocodile, gazelle, vulture, explorer_f, explorer_m). */
       tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
+      /** The P2 creatures: ready, where the crocodile is, what the herd and the crew are doing, LOD use. */
+      extras() { return extrasProbe.get() },
       /** World position of each species' lead animal now (they roam), and how far it is from its spot. */
       animals() {
         const out: Record<string, number[]> = {}

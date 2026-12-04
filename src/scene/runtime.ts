@@ -73,6 +73,9 @@ export const animalProbes = new Map<string, () => { phase: string; mood: string;
 /** Where each species' lead animal is now (it roams its plate), for the camera and the debug helpers. */
 export const animalWhere = new Map<string, THREE.Vector3>()
 
+/** State of the P2 creatures (Extras.tsx), for the ?debug helpers; null until they are set up. */
+export const extrasProbe: { get: () => unknown } = { get: () => null }
+
 export type PickTag =
   | { kind: 'animal'; id: string }
   | { kind: 'hazard'; name: string }

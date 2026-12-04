@@ -57,7 +57,8 @@
  "props": [
   "/models/props/rocks.glb",
   "/models/props/traps.glb",
-  "/models/props/balloon.glb"
+  "/models/props/balloon.glb",
+  "/models/props/signs.glb"
  ],
  "repair": {
   "stump": "/models/props/stump.glb"

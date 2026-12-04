@@ -3,7 +3,8 @@
 Run inside the live Blender (Blender MCP):
     ns['v2a'] = runpy.run_path(r'D:\\study\\projects\\maasai-mara\\models\\scripts\\v2_animals.py')
     ns['v2a']['process']('rhino')          # import, clean, keep 4 clips, export models/work/rhino/rhino_web_raw.glb
-    ns['v2a']['clip_sheet']('rhino')       # one render per clip -> scratch shots
+    ns['v2a']['pack']('rhino')             # -> public/models/animals/rhino.glb
+    ns['v2a']['clip_sheet']('rhino')       # one render per clip -> models/work/shots
 
 Source: models/work/<sp>/<sp>_rigged.glb from Hyper3D rodin_generate_rigging (uploaded <sp>_lo.glb, so the skin
 sits on the M1 low-poly mesh). Each creature lives in its own collection RIG_<sp> in the scene 'Rig', away from
@@ -14,6 +15,7 @@ geometry meshopt-compressed afterwards by glTF-Transform (pack()).
 """
 import math
 import os
+import re
 import subprocess
 
 import bpy
@@ -22,7 +24,7 @@ from mathutils import Vector
 ROOT = r'D:\study\projects\maasai-mara'
 WORK = os.path.join(ROOT, 'models', 'work')
 OUT = os.path.join(ROOT, 'public', 'models', 'animals')
-SHOTS = r'C:\Users\ww\.kiro\crew\scratch\4d9bf5c9\shots'
+SHOTS = os.path.join(WORK, 'shots')
 SCENE = 'Rig'
 
 H = 'heavyhooved_0000'
@@ -48,6 +50,73 @@ CLIPS = {
     'explorer_f': {'idle': 'human_000093', 'calm': 'human_000025', 'point': 'human_000041', 'walk': 'human_000089'},
 }
 NORMAL_PX = 512      # normal map size (colour stays 1024): same as the elephant pilot
+# Bone channels taken out of every clip before export, so those bones keep their bind pose. The explorers were
+# modelled holding things: in the bind pose explorer_f holds her camera in both hands, with the bag strap over her
+# shoulder, and explorer_m's backpack sits on his shoulders. The catalogue clips swing the arms through them
+# (camera, strap and backpack tore and smeared), so their arms stay put while legs, spine and head move.
+DROP = {
+    'explorer_f': r'^(Left|Right)(Shoulder|Arm|ForeArm|Hand)',
+    'explorer_m': r'^(Left|Right)(Shoulder|Arm|ForeArm|Hand)',
+}
+# Far-view meshes (target triangles), bound to the same armature and sharing the body's material: one skeleton
+# and one texture set drive both, and the app shows <sp>_lod instead of <sp>_body far from the camera
+# (方案 P2: gazelle and vulture LODs of about 500 faces).
+LOD = {'gazelle': 500, 'vulture': 500}
+
+
+def _fcurves(action):
+    """(owner, fcurve) pairs of an action. Blender 5 keeps the f-curves of a layered action in channel bags;
+    owner.fcurves.remove(fc) deletes one."""
+    out = []
+    for layer in getattr(action, 'layers', []):
+        for st in layer.strips:
+            for cb in st.channelbags:
+                out.extend((cb, fc) for fc in cb.fcurves)
+    if not out and hasattr(action, 'fcurves'):
+        out = [(action, fc) for fc in action.fcurves]
+    return out
+
+
+def _drop_channels(arm, actions, pattern):
+    """Delete the f-curves of the bones matching `pattern` and put those bones in their rest pose (so a sampled
+    export bakes the rest pose, not whatever pose another clip left). Returns the number of curves removed."""
+    if not pattern:
+        return 0
+    rx = re.compile(pattern)
+    n = 0
+    for a in actions:
+        for owner, fc in _fcurves(a):
+            m = re.match(r'pose\.bones\["([^"]+)"\]', fc.data_path)
+            if m and rx.match(m.group(1)):
+                owner.fcurves.remove(fc)
+                n += 1
+    for pb in arm.pose.bones:
+        if rx.match(pb.name):
+            pb.location = (0, 0, 0)
+            pb.rotation_quaternion = (1, 0, 0, 0)
+            pb.rotation_euler = (0, 0, 0)
+            pb.scale = (1, 1, 1)
+    return n
+
+
+def _make_lod(mesh, col, tris, name):
+    """A far-view copy of the skinned body: Collapse decimation to about `tris` triangles, symmetric left/right
+    (the creature faces -Y). Vertex groups follow the collapse; same material, armature and parent."""
+    lod = mesh.copy()
+    lod.data = mesh.data.copy()
+    lod.name = lod.data.name = name
+    col.objects.link(lod)
+    n0 = sum(len(p.vertices) - 2 for p in lod.data.polygons)
+    dec = lod.modifiers.new('lod', 'DECIMATE')
+    dec.decimate_type = 'COLLAPSE'
+    dec.ratio = min(1.0, tris / max(1, n0))
+    dec.use_collapse_triangulate = True
+    dec.use_symmetry = True
+    dec.symmetry_axis = 'X'
+    with bpy.context.temp_override(object=lod, active_object=lod, selected_objects=[lod], selected_editable_objects=[lod]):
+        bpy.ops.object.modifier_move_to_index(modifier='lod', index=0)
+        bpy.ops.object.modifier_apply(modifier='lod')
+    return lod
 
 
 def rig_scene():
@@ -143,13 +212,24 @@ def process(sp, picks=None):
     maxw = max(len(v.groups) for v in mesh.data.vertices)
     mesh.name = f'{sp}_body'
     arm.name = f'{sp}_rig'
+    dropped = _drop_channels(arm, keep.values(), DROP.get(sp))
+    parts = [mesh]
+    if sp in LOD:
+        lod = _make_lod(mesh, col, LOD[sp], f'{sp}_lod')
+        bpy.ops.object.select_all(action='DESELECT')
+        lod.select_set(True)
+        bpy.context.view_layer.objects.active = lod
+        bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=4)
+        bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
+        parts.append(lod)
     # images in the material
     imgs = sorted({n.image for m in mesh.data.materials if m and m.use_nodes
                    for n in m.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image}, key=lambda i: i.name)
     raw = os.path.join(WORK, sp, f'{sp}_web_raw.glb')
     bpy.ops.object.select_all(action='DESELECT')
     arm.select_set(True)
-    mesh.select_set(True)
+    for p in parts:
+        p.select_set(True)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.export_scene.gltf(filepath=raw, export_format='GLB', use_selection=True, use_active_scene=True, export_apply=False,
                               export_animations=True, export_animation_mode='ACTIONS',
@@ -157,9 +237,11 @@ def process(sp, picks=None):
                               export_morph=False, export_yup=True, export_texcoords=True, export_normals=True,
                               export_tangents=False, export_cameras=False, export_lights=False)
     h = mesh.dimensions.z
-    return dict(sp=sp, tris=sum(len(p.vertices) - 2 for p in mesh.data.polygons), bones=len(arm.data.bones),
+    tri = lambda o: sum(len(p.vertices) - 2 for p in o.data.polygons)
+    return dict(sp=sp, tris=[tri(p) for p in parts], bones=len(arm.data.bones),
                 clips={c: round(a.frame_range[1] - a.frame_range[0], 1) for c, a in keep.items()},
-                missing=missing, weights=(maxw0, maxw), images=[(i.name, tuple(i.size)) for i in imgs],
+                missing=missing, weights=(maxw0, maxw), dropped_curves=dropped,
+                images=[(i.name, tuple(i.size)) for i in imgs],
                 height=round(h, 3), raw=raw, raw_kb=os.path.getsize(raw) // 1024)
 
 
@@ -230,11 +312,12 @@ def clip_sheet(sp, frac=0.45, res=(420, 360)):
     import numpy as np
     sc = rig_scene()
     bpy.context.window.scene = sc
+    os.makedirs(SHOTS, exist_ok=True)
     col = bpy.data.collections[f'RIG_{sp}']
     for other in sc.collection.children:
         other.hide_render = other is not col
     arm = next(o for o in col.objects if o.type == 'ARMATURE')
-    mesh = next(o for o in col.objects if o.type == 'MESH')
+    mesh = next(o for o in col.objects if o.type == 'MESH' and o.name.endswith('_body'))
     _rig_cam(sc, mesh)
     sc.render.resolution_x, sc.render.resolution_y = res
     sc.render.resolution_percentage = 100

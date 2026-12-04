@@ -38,6 +38,7 @@ PROP_GROUPS = {
     'rocks': ('rock_', 'mound_'),
     'traps': ('trap_',),
     'balloon': ('balloon',),
+    'signs': ('sign_',),
 }
 # (colour px, normal px, colour WebP quality)
 TEX = {'plate': (2048, 1024, 78), 'board': (1024, 512, 80), 'prop': (1024, 512, 80), 'jeep': (1024, 512, 82)}
@@ -263,17 +264,23 @@ def export_road_water():
     return r
 
 
-def export_props():
-    res = {}
+def export_prop_group(group):
+    """One props/<group>.glb (PROP_GROUPS), e.g. export_prop_group('signs') after placing a new prop."""
     props = list(bpy.data.collections['PROPS'].objects)
     sc = _scene()
-    for group, pats in PROP_GROUPS.items():
-        _clear(sc)
-        objs = [_copy(sc, o, o.name) for o in props if o.name.startswith(pats)]
-        raw = _export(sc, _raw(f'props/{group}'), objs)
-        _clear(sc)
-        res[group] = pack(raw, os.path.join(OUT, 'props', group + '.glb'), TEX['prop'])
-        res[group]['objects'] = len(objs)
+    _clear(sc)
+    objs = [_copy(sc, o, o.name) for o in props if o.name.startswith(PROP_GROUPS[group])]
+    raw = _export(sc, _raw(f'props/{group}'), objs)
+    _clear(sc)
+    r = pack(raw, os.path.join(OUT, 'props', group + '.glb'), TEX['prop'])
+    r['objects'] = len(objs)
+    return r
+
+
+def export_props():
+    res = {group: export_prop_group(group) for group in PROP_GROUPS}
+    props = list(bpy.data.collections['PROPS'].objects)
+    sc = _scene()
     # The camp: tents and campfire with its stop and animal-free poi, under tile_camp.
     _clear(sc)
     root = _empty(sc, 'tile_camp')

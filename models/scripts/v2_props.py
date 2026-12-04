@@ -55,6 +55,9 @@ PLACE = [
     ('tent_camp_1', 'tent', 'camp', 5.18, -4.98, 1.0, (6.76, -4.67), 0.7, 0.03),
     ('fire_camp', 'campfire', 'camp', 6.76, -4.67, 0.62, 0, 0.55, 0.02),
     ('tent_camp_2', 'tent', 'camp', 8.64, -5.90, 0.9, (6.76, -4.67), 0.7, 0.03),
+    # P2 6.10 sign and binocular stand: between the tents, a lookout over the hippo river (flattest free spot
+    # within 1.3 m of the water, 2.9 m off the road); 0.7 tall, a little over the jeep
+    ('sign_camp', 'signscope', 'camp', 6.76, -6.27, 0.37, (4.75, -7.75), 0.3, 0.02),
 ]
 
 

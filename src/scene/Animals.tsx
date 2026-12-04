@@ -414,7 +414,7 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
 const RING: [number, number][] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]
 
 /** A straight walk from a to b that stays on the plate, on dry land (in water for the hippo), off props and cliffs. */
-function walkable(t: Terrain, tile: string, ax: number, az: number, bx: number, bz: number, water: boolean, r: number) {
+export function walkable(t: Terrain, tile: string, ax: number, az: number, bx: number, bz: number, water: boolean, r: number) {
   const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.08))
   let prev = t.height(ax, az)
   for (let i = 1; i <= n; i++) {
