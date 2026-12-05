@@ -89,6 +89,7 @@ for (const [key, v] of list) {
   // Delivery build of this version, into the stage folder (vite --outDir).
   const build = path.join(STAGE, key)
   run('npx', ['vite', 'build', '--config', v.config, '--outDir', build, '--emptyOutDir'])
+  const models = mb(sizeOf(path.join(build, 'models')))
   // Double-click index.html opens it (file://, no server): classic scripts, models as script files.
   await convert(build)
   const files = walk(build).length, raw = sizeOf(build)
@@ -96,7 +97,7 @@ for (const [key, v] of list) {
   zip(build, distZip)
   const z = fs.statSync(distZip).size
   const ok = mb(z) <= RULES.zipMB && mb(raw) <= RULES.rawMB && files <= RULES.files
-  const info = { key, ...v, head, files, raw, zip: z, src: fs.statSync(srcZip).size, ok, models: mb(sizeOf(path.join(build, 'models'))) }
+  const info = { key, ...v, head, files, raw, zip: z, src: fs.statSync(srcZip).size, ok, models }
   fs.writeFileSync(path.join(dir, 'info.json'), JSON.stringify(info, null, 1))
   fs.rmSync(src, { recursive: true, force: true })
   fs.rmSync(build, { recursive: true, force: true })
