@@ -58,6 +58,16 @@ interface GameState {
   photo: boolean
   /** Photos in the album (IndexedDB, src/data/album.ts). */
   albumCount: number
+  /**
+   * The great migration (Herd.tsx), off until the 大迁徙 button: 'loading' fetches the far meshes and builds the
+   * herd (`migrationLoad` 0..1); each press is then one lap across the Mara and back: 'on' while it runs, 'done'
+   * when the herd is home (the button goes again). `migrationPhase` is what the herd is doing now, for the button;
+   * `migrationRun` counts the laps asked for.
+   */
+  migration: 'off' | 'loading' | 'on' | 'done'
+  migrationLoad: number
+  migrationPhase: string
+  migrationRun: number
   muted: boolean
   honk: number
   shake: number
@@ -86,6 +96,10 @@ interface GameState {
   setModal: (m: GameState['modal']) => void
   setPhoto: (on: boolean) => void
   setAlbumCount: (n: number) => void
+  /** The 大迁徙 button: load the herd and run a lap across the river and back, or (once it is home) another. */
+  startMigration: () => void
+  /** Ends the migration: the herd leaves and its GPU data is freed. */
+  stopMigration: () => void
   toggleMute: () => void
   zoomBy: (delta: number) => void
   shakeCamera: () => void
@@ -117,6 +131,10 @@ export const useGame = create<GameState>((set, get) => ({
   modal: null,
   photo: false,
   albumCount: 0,
+  migration: 'off',
+  migrationLoad: 0,
+  migrationPhase: '',
+  migrationRun: 0,
   muted: false,
   honk: 0,
   shake: 0,
@@ -216,6 +234,9 @@ export const useGame = create<GameState>((set, get) => ({
   setModal: modal => set({ modal }),
   setPhoto: on => set(on ? { photo: true, card: null, modal: null } : { photo: false }),
   setAlbumCount: albumCount => set({ albumCount }),
+  startMigration: () => set(s => s.migration === 'off' ? { migration: 'loading', migrationLoad: 0, migrationPhase: '', migrationRun: 1 }
+    : s.migration === 'done' ? { migration: 'on', migrationRun: s.migrationRun + 1 } : {}),
+  stopMigration: () => set({ migration: 'off', migrationLoad: 0, migrationPhase: '', migrationRun: 0 }),
   toggleMute: () => set(s => ({ muted: !s.muted })),
   zoomBy: delta => set({ zoom: { delta, tick: next() } }),
   shakeCamera: () => set({ shake: next() }),

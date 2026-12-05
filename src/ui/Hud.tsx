@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Camera, Car, ChevronDown, CloudRain, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sparkles, Sun, Sunrise, Sunset, Volume2, VolumeX, Wind } from 'lucide-react'
+import { BookOpen, Camera, Car, ChevronDown, CloudRain, CloudSun, Footprints, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sparkles, Sun, Sunrise, Sunset, Volume2, VolumeX, Wind, X } from 'lucide-react'
 import { useGame, type Period, type View, type Weather } from '../store/game'
 import { TILE_BY_ID } from '../data/tiles'
 import { sfx } from '../audio/sound'
@@ -151,15 +151,43 @@ export function ViewDock() {
       <button className="icon-btn" onClick={() => zoomBy(2.5)} aria-label="放大"><Plus size={18} /></button>
       <button className="icon-btn" onClick={() => zoomBy(-2.5)} aria-label="缩小"><Minus size={18} /></button>
     </div>
-    <div className="card p-1.5 pointer-events-auto">
+    <div className="card p-1.5 flex gap-1 pointer-events-auto">
       <button className="chip text-ink hover:bg-clay/15" onClick={() => { sfx.click(); setPhoto(true) }} title="微缩移轴摄影：抓拍动物发脾气的瞬间">
         <Camera size={16} />摄影模式
       </button>
+      <MigrationButton />
     </div>
     {dest && <div className="card px-4 py-2.5 text-[13px] font-semibold rise pointer-events-auto">
       <span className="inline-block w-2 h-2 rounded-full bg-clay mr-2 animate-pulse" />吉普车正驶往 · {TILE_BY_ID[dest].short}
     </div>}
   </div>
+}
+
+/**
+ * 大迁徙: nothing of the migration herd is loaded until this is pressed (Herd.tsx). Off: load it, then one lap across
+ * the Mara and back. Loading: the progress. On: what the lap is doing. Done: go again. The × beside it ends the
+ * migration and frees the herd.
+ */
+function MigrationButton() {
+  const state = useGame(s => s.migration)
+  const load = useGame(s => s.migrationLoad)
+  const phase = useGame(s => s.migrationPhase)
+  const start = useGame(s => s.startMigration)
+  const stop = useGame(s => s.stopMigration)
+  const busy = state === 'loading' || state === 'on'
+  const label = state === 'off' ? '大迁徙' : state === 'loading' ? `兽群加载中 ${Math.round(load * 100)}%`
+    : state === 'on' ? `大迁徙 · ${phase || '出发'}` : '再迁徙一次'
+  return <>
+    <button className={`chip ${busy ? 'bg-olive-deep text-paper' : 'text-ink hover:bg-clay/15'}`} disabled={busy} aria-busy={busy}
+      onClick={() => { sfx.unlock(); sfx.click(); start() }}
+      title={state === 'off' ? '300 只角马和瞪羚渡过马拉河（点了才加载兽群）' : state === 'done' ? '再看一次兽群渡河' : '兽群正在迁徙'}>
+      <Footprints size={16} className={state === 'loading' ? 'animate-pulse' : ''} />
+      <span className="tabular-nums">{label}</span>
+    </button>
+    {state !== 'off' && <button className="icon-btn !w-8 !h-8 self-center" onClick={() => { sfx.click(); stop() }} aria-label="结束大迁徙" title="结束大迁徙（兽群离场）">
+      <X size={15} />
+    </button>}
+  </>
 }
 
 export function Toast() {

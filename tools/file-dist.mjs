@@ -86,8 +86,14 @@ export async function convert(dist) {
 
   // 1. One classic script for the app.
   const chunks = walk(path.join(dist, 'assets')).filter(f => f.endsWith('.js'))
+  // Lazy chunks (the migration herd) are folded in as well: esbuild turns import() into a promise of the module.
+  // Their preload lists go: the files they name are gone once bundled (a <link rel=modulepreload> to them would fail).
+  for (const f of chunks) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/__vite__mapDeps\(\[[\d,]*\]\)/g, '[]'))
+  // Vite's preload helper resolves them against import.meta.url, which a classic script lacks: the script's own URL.
   await build({ entryPoints: [path.join(dist, entry[1])], bundle: true, format: 'iife', minify: true, target: 'es2022',
-    outfile: path.join(dist, 'assets', 'app.js'), logLevel: 'warning', legalComments: 'none' })
+    outfile: path.join(dist, 'assets', 'app.js'), logLevel: 'warning', legalComments: 'none',
+    banner: { js: 'var __maraAppUrl=(document.currentScript&&document.currentScript.src)||location.href;' },
+    define: { 'import.meta.url': '__maraAppUrl' } })
   for (const f of chunks) fs.rmSync(f)
 
   // 2. Fetched files into files/<path>.js.

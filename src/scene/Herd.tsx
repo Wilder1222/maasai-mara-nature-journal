@@ -13,7 +13,7 @@ import type { Terrain } from './terrain'
 import { albedoFor } from './Animals'
 import { tintExtra } from './Extras'
 import { precompile } from './World'
-import { afterFirstScreen, animalProbes, animalTaps, herdProbe, herdState, jeepState, loadShared, spawnEffect } from './runtime'
+import { animalTaps, herdProbe, herdState, jeepState, loadShared, spawnEffect } from './runtime'
 import { useQuality } from './quality'
 import { useGame } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -24,10 +24,13 @@ type Node = any
 
 /**
  * The migration herd (plan 9.2 item 3, bonus 3): a few hundred small blue wildebeest with Thomson's gazelles among
- * them, steered as Boids. They graze on the wildebeest plate, then set off in a long column to the Mara River on the
- * hippo plate, gather on the bank until the crowd is big enough, plunge in and swim across, walk along the far bank,
- * gather again and cross back, and return to graze. Three taps (or the lead wildebeest or the cheetah getting angry
- * nearby) scatter them; the jeep, the lead animals, the hippo and the crocodile are kept clear.
+ * them, steered as Boids. Nothing of it loads until the 大迁徙 button (store `migration`; Experience.tsx imports this
+ * module only then): the far meshes are fetched, the herd is built on the wildebeest plate's pasture, the camera
+ * frames the crossing and one lap runs: off in a long column to the Mara River on the hippo plate, gather on the
+ * bank until the crowd is big enough, plunge in and swim across, walk along the far bank, gather again and cross
+ * back, and return to graze. Each press after that runs another lap; 结束 frees it all. Three taps (or the lead
+ * wildebeest or the cheetah getting angry nearby) scatter them; the jeep, the lead animals, the hippo and the
+ * crocodile are kept clear.
  *
  * WebGPU: the flock lives in storage buffers and two compute passes a frame move it (steer: neighbours, route, walls,
  * fear; move: integrate, follow the ground, walk cycle, route progress), 300 boids, so the CPU only sets uniforms.
@@ -52,7 +55,7 @@ const BODY: Record<Kind, number> = { wildebeest: 0.075, gazelle: 0.055 }
 /** Board units one walk cycle covers: the legs follow the ground speed. */
 const STRIDE: Record<Kind, number> = { wildebeest: 0.12, gazelle: 0.1 }
 /** Speeds (board units / s); in water times waterK, gazelles times gazelleK. */
-const SPEED = { graze: 0.06, trek: 0.2, flee: 0.75, waterK: 0.55, gazelleK: 1.15 }
+const SPEED = { graze: 0.06, trek: 0.3, flee: 0.75, waterK: 0.7, gazelleK: 1.15 }
 const NEIGH = 0.42
 /**
  * Spacing: a neighbour's distance along this animal's heading counts `along` times (bodies are longer than wide), and
@@ -74,16 +77,36 @@ const REP_MAX = 10
 const FORDS: [number, number][] = [[8.0, 9.3], [5.5, 6.6]]
 /**
  * Each ford's gate opens when `crowd` of those still to cross wait on the bank (at least 4) or `wait` s after the
- * first got there, and stays open `open` s. The far bank is a narrow strip, so the way back gathers less and longer.
+ * first got there, and then stays open for the rest of the lap. The far bank is a narrow strip, so the way back
+ * gathers less.
  */
-const GATE = [{ crowd: 0.35, wait: 10, open: 7 }, { crowd: 0.15, wait: 4, open: 10 }]
-/** Seconds between laps, the release spread of a lap and the first lap after the herd is in. */
-const LAP = { graze: 25, spread: { gpu: 24, cpu: 8 }, first: 10 }
+const GATE = [{ crowd: 0.35, wait: 6 }, { crowd: 0.15, wait: 3 }]
+/**
+ * The release spread of a lap, and the wait from the button (or the herd showing up) to the first animal leaving.
+ * (Holding the herd on the far bank until a second press was tried: the strip there is too narrow for 300, and the
+ * queue backed up into the river.)
+ */
+const LAP = { spread: { gpu: 12, cpu: 6 }, first: 2.5 }
 
 const SAY = {
   calm: '大迁徙：每年约 130 万头角马带着斑马和瞪羚，追着雨水和青草，在塞伦盖蒂和马赛马拉之间绕一大圈。',
   angry: '兽群受惊散开！渡马拉河时，它们先在岸边挤成一团，再一头接一头跳进河里。',
 }
+
+/**
+ * What a lap of the migration is doing now (the 大迁徙 button shows it) and the line told when it starts. The
+ * order is the order of a lap; a phase is told once a lap.
+ */
+const PHASES = {
+  set: { label: '出发', say: '大迁徙开始：角马群离开草场，排成长队走向马拉河。' },
+  gather: { label: '岸边集结', say: '角马挤在河岸上，谁也不敢先下水……' },
+  cross: { label: '渡河', say: '第一头角马跳进马拉河，整群跟着冲了下去！鳄鱼正盯着它们。' },
+  far: { label: '对岸', say: '过河了！兽群沿着对岸走向西边的渡口。' },
+  back: { label: '回渡', say: '兽群再一次跳进马拉河，往草场游回去。' },
+  home: { label: '回草场', say: '兽群爬上岸，回到草场。' },
+  done: { label: '完成', say: '大迁徙走完一圈。点「再迁徙一次」可以再看。' },
+} as const
+export type MigrationPhase = keyof typeof PHASES
 
 // ------------------------------------------------------------------------------------------------------- field
 
@@ -772,9 +795,14 @@ class HerdWorld {
   readonly counts: Record<Kind, number>
   private c: Control
   private lapState: 'graze' | 'migrate' = 'graze'
-  private nextLap = -1
+  /** Laps asked for (the button) and when the next may start. */
+  private wanted = 0
+  private nextLap = Infinity
+  private phase: MigrationPhase | null = null
+  /** Called when the lap's phase changes, and with 'done' when everyone is back. */
+  onPhase: (p: MigrationPhase) => void = () => {}
   private gate = [0, 1].map(() => ({ open: false, until: 0, first: -1 }))
-  private stats = { migrating: 0, waiting: [0, 0], pending: [0, 0], swimming: 0, farBank: 0, active: 0 }
+  private stats = { migrating: 0, waiting: [0, 0], pending: [0, 0], swimming: 0, farBank: 0, active: 0, back: 0, swimOut: 0, swimBack: 0 }
   private fearDecay = 0
   private syncT = 0
   private rippleT = 0
@@ -844,6 +872,40 @@ class HerdWorld {
 
   noteTap(p: THREE.Vector3) { this.lastTap.copy(p); this.hasTap = true }
 
+  /** Centre (x, ground height, z) and radius of the route with the pasture, for the camera. */
+  extent() {
+    const r = this.b.route, pts = [...r.points, r.home]
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+    for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y) }
+    const x = (x0 + x1) / 2, z = (z0 + z1) / 2
+    return { x, z, y: sampleField(this.b.field, x, z).h, r: Math.max(1.5, Math.hypot(x1 - x0, z1 - z0) / 2 + GRAZE_R * 0.3) }
+  }
+
+  /** Asks for lap `n` (the button's count); it starts LAP.first s later, or once the lap under way is over. */
+  request(n: number) {
+    if (n <= this.wanted) return
+    this.wanted = n
+    if (this.lapState === 'graze' && this.c.lap < this.lapsWanted()) this.nextLap = this.c.time + LAP.first
+  }
+
+  private lapsWanted() { return this.wanted }
+
+  /**
+   * Where the lap stands, from the counts readStats() just made. The column is long (the last animals leave the
+   * pasture as the first reach the far bank), so a phase is where most of the herd is: past the first ford, past
+   * the second, home. Before most have crossed: in the water as soon as the first jump in.
+   */
+  private phaseNow(): MigrationPhase {
+    const s = this.stats, n = Math.max(1, s.active)
+    if (this.lapState === 'graze') return 'done'
+    const pastFirst = s.migrating - s.pending[0] + s.back, pastSecond = s.migrating - s.pending[1] + s.back
+    if (s.back >= n / 2) return 'home'
+    if (pastSecond >= n * 0.35) return 'back'
+    if (pastFirst >= n * 0.6) return 'far'
+    if (s.swimOut > 0 || pastFirst > 0) return 'cross'
+    return s.waiting[0] > 0 ? 'gather' : 'set'
+  }
+
   centre() {
     const { pos, N } = this.sim
     let x = 0, y = 0, z = 0, n = 0
@@ -860,13 +922,15 @@ class HerdWorld {
 
   private readStats() {
     const { pos, st, N } = this.sim, r = this.b.route, s = this.stats
-    s.migrating = 0; s.waiting = [0, 0]; s.pending = [0, 0]; s.swimming = 0; s.farBank = 0; s.active = 0
+    s.migrating = 0; s.waiting = [0, 0]; s.pending = [0, 0]; s.swimming = 0; s.farBank = 0; s.active = 0; s.back = 0; s.swimOut = 0; s.swimBack = 0
     this.swimmers.length = 0
     const farZ = r.farZ
     for (let i = 0; i < N; i++) {
       if (!this.isActive(i)) continue
       s.active++
       const k = i * 4, x = pos[k], z = pos[k + 2]
+      // Joined this lap and home again.
+      if (this.c.lap > 0 && st[k + 1] < 0.5 && st[k + 2] === this.c.lap) s.back++
       if (st[k + 1] > 0.5 && st[k + 2] === this.c.lap) {
         s.migrating++
         for (const g of [0, 1]) {
@@ -876,7 +940,11 @@ class HerdWorld {
         }
       }
       const F = sampleField(this.b.field, x, z)
-      if (F.depth > 0.03) { s.swimming++; this.swimmers.push([x, pos[k + 1] + F.depth, z]) }
+      if (F.depth > 0.03) {
+        s.swimming++; this.swimmers.push([x, pos[k + 1] + F.depth, z])
+        // This lap's swimmers, on the way out (between the fords' waypoints) or back.
+        if (st[k + 1] > 0.5 && st[k + 2] === this.c.lap) { if (st[k] > r.gates[1]) s.swimBack++; else s.swimOut++ }
+      }
       else if (z > farZ && x > 4) s.farBank++
     }
   }
@@ -905,7 +973,6 @@ class HerdWorld {
     const c = this.c
     c.dt = dt
     c.time = now
-    if (this.nextLap < 0) this.nextLap = now + LAP.first
     // Kept clear of the jeep, the lead animals, the hippo and the crocodile.
     if (!this.repObjs.length) this.find()
     c.reps.fill(0)
@@ -914,15 +981,17 @@ class HerdWorld {
     put(0, jeepState.position.x, jeepState.position.z, 0.36, 1.6)
     this.repObjs.slice(0, REP_MAX - 1).forEach((e, k) => { e.o.getWorldPosition(w); put(k + 1, w.x, w.z, e.r, e.o.visible ? e.k : 0) })
     if (c.fear[3] > 0) c.fear[3] = Math.max(0, c.fear[3] - dt * this.fearDecay)
-    // Laps: graze, then a lap of the loop; the next once everyone is back.
-    if (this.lapState === 'graze' && now >= this.nextLap) {
+    // Laps only when asked for (the 大迁徙 button); between them the herd grazes in the pasture.
+    if (this.lapState === 'graze' && c.lap < this.lapsWanted() && now >= this.nextLap) {
       c.lap++
       c.lapStart = now
       this.lapState = 'migrate'
+      this.phase = null
       this.gate.forEach(g => { g.open = false; g.first = -1 })
-    } else if (this.lapState === 'migrate' && now > c.lapStart + c.span + 6 && this.stats.migrating === 0) {
+    } else if (this.lapState === 'migrate' && now > c.lapStart + c.span + 6 && (this.stats.migrating === 0 || this.stats.back >= this.stats.active * 0.9)) {
+      // Done once nine in ten are home: the last stragglers (held up at the fords) finish the walk on their own.
       this.lapState = 'graze'
-      this.nextLap = now + LAP.graze
+      this.nextLap = c.lap < this.lapsWanted() ? now + LAP.first : Infinity
     }
     // Gates: open once a crowd has gathered on the bank (or someone has waited a while), for a few seconds; then
     // gather again.
@@ -930,7 +999,8 @@ class HerdWorld {
       const s = this.stats, G = GATE[i]
       if (!g.open) {
         if (s.waiting[i] > 0 && g.first < 0) g.first = now
-        if (s.pending[i] > 0 && (s.waiting[i] >= Math.max(4, G.crowd * s.pending[i]) || (g.first >= 0 && now - g.first > G.wait))) { g.open = true; g.until = now + G.open }
+        // Once the first have plunged in, the rest keep following until the lap is over (no second wait on the bank).
+        if (s.pending[i] > 0 && (s.waiting[i] >= Math.max(4, G.crowd * s.pending[i]) || (g.first >= 0 && now - g.first > G.wait))) { g.open = true; g.until = Infinity }
       } else if (now > g.until) { g.open = false; g.first = -1 }
       c.gates[2 + i] = g.open ? 1 : 0
     })
@@ -942,6 +1012,12 @@ class HerdWorld {
       this.placeHits()
       herdState.crossing = this.swimmers.length ? this.swimmers.reduce((a, p) => a.set(a.x + p[0] / this.swimmers.length, 0, a.z + p[2] / this.swimmers.length), new THREE.Vector3()) : null
       herdState.centre = this.centre()
+      if (c.lap > 0) {
+        const p = this.phaseNow()
+        // Phases only move forward within a lap (a straggler in the water does not take 'far' back to 'cross').
+        const order = Object.keys(PHASES) as MigrationPhase[]
+        if (p !== this.phase && (this.phase === null || order.indexOf(p) > order.indexOf(this.phase))) { this.phase = p; this.onPhase(p) }
+      }
     }
     // A scatter (wide radius) counts fully, a startle of the nearest few half.
     herdState.fear = c.fear[3] * (c.fear[2] > 1.5 ? 1 : 0.5)
@@ -958,6 +1034,7 @@ class HerdWorld {
     const r = this.b.route, s = this.stats
     return {
       ready, backend: this.sim.gpu ? 'gpu' : 'cpu', count: s.active, kinds: this.c.lite ? this.liteCounts : this.counts, lap: this.c.lap, phase: this.lapState,
+      step: this.phase, wanted: this.wanted, t: +this.c.time.toFixed(1), back: s.back,
       gates: this.gate.map(g => g.open), migrating: s.migrating, waiting: s.waiting, swimming: s.swimming, farBank: s.farBank,
       fear: +this.c.fear[3].toFixed(2), home: [+r.home.x.toFixed(2), +r.home.y.toFixed(2)], route: { points: r.points.length, gates: r.gates, length: +r.length.toFixed(1) },
       hits: this.hits.filter(h => h.userData.pickAlways).length,
@@ -979,39 +1056,60 @@ class HerdWorld {
 
 const nextFrame = () => new Promise<void>(r => setTimeout(r, 0))
 
+/**
+ * Turns the camera to the whole route (pasture, both fords, the far bank), keeping the user's compass direction
+ * and coming down to a 55° view, with a smooth move. The follow and balloon views give way to the free view first.
+ */
+function frameCrossing(world: HerdWorld, get: () => { controls: unknown; camera: THREE.Camera }) {
+  const ctl = get().controls as { setLookAt?: (...a: (number | boolean)[]) => Promise<void> } | null
+  if (!ctl?.setLookAt) return
+  const g = useGame.getState()
+  if (g.view !== 'orbit') g.setView('orbit')
+  const { x, y, z, r } = world.extent()
+  const cam = get().camera as THREE.PerspectiveCamera
+  const az = Math.atan2(cam.position.x - x, cam.position.z - z)
+  const polar = THREE.MathUtils.degToRad(55)
+  const d = r / Math.sin(THREE.MathUtils.degToRad((cam.fov ?? 32) / 2)) * 1.05
+  void ctl.setLookAt(x + d * Math.sin(polar) * Math.sin(az), y + d * Math.cos(polar), z + d * Math.sin(polar) * Math.cos(az), x, y, z, true)
+}
+
 export function Herd({ diorama, route, terrain, urls }: { diorama: Diorama; route: Route; terrain: Terrain; urls?: Record<string, string> }) {
   const gl = useThree(s => s.gl) as unknown as THREE.WebGPURenderer
   const scene = useThree(s => s.scene)
   const get = useThree(s => s.get)
   const lite = useQuality(s => s.quality === 'lite')
   const reaction = useGame(s => s.reaction)
+  const run = useGame(s => s.migrationRun)
   const [world, setWorld] = useState<HerdWorld | null>(null)
   const [ready, setReady] = useState(false)
   const holder = useMemo(() => { const g = new THREE.Group(); g.name = 'herd_root'; g.visible = false; return g }, [])
 
+  // Mounted by the 大迁徙 button (Experience.tsx): fetch, build, report the progress on the button.
   useEffect(() => {
-    if (!urls?.wildebeest_lod || !urls.gazelle) return
+    const game = useGame.getState()
+    const progress = (k: number) => useGame.setState({ migrationLoad: k })
+    const fail = (why: string) => { game.stopMigration(); game.say(why, 'warn') }
     // A/B switch, as World.tsx's ?sc: ?sc=-herd leaves the herd out.
     const sc = new URLSearchParams(location.search).get('sc')
-    if (sc === 'off' || sc?.split(',').includes('-herd')) return
+    if (!urls?.wildebeest_lod || !urls.gazelle || sc === 'off' || sc?.split(',').includes('-herd')) { fail('这个版本没有迁徙兽群。'); return }
     let alive = true, made: HerdWorld | null = null
     ;(async () => {
-      await afterFirstScreen()
-      // After the ten animals (and with the P2 creatures, which share the gazelle file).
-      const t0 = performance.now()
-      while (alive && performance.now() - t0 < 30000 && ![...animalProbes.values()].every(p => p().model)) await new Promise(r => setTimeout(r, 500))
-      if (!alive) return
-      const [wb, gz] = await Promise.all([loadShared(asset(urls.wildebeest_lod)), loadShared(asset(urls.gazelle), g => tintExtra('gazelle', g))])
+      // The gazelle's far mesh comes with the P2 gazelles' file (already loaded in the background, most times).
+      let got = 0
+      const one = (p: Promise<GLTF>) => p.then(g => { progress(0.1 + 0.3 * ++got / 2); return g })
+      progress(0.05)
+      const [wb, gz] = await Promise.all([one(loadShared(asset(urls.wildebeest_lod))), one(loadShared(asset(urls.gazelle), g => tintExtra('gazelle', g)))])
       if (!alive) return
       const field = buildField(terrain)
-      await nextFrame()
+      progress(0.5); await nextFrame()
       const plan = field && planRoute(field, terrain, diorama, route)
-      await nextFrame()
+      progress(0.6); await nextFrame()
       const vw = bakeVat(wb, 'wildebeest_lod', 'wildebeest', { idle: 'idle', walk: 'walk' })
-      await nextFrame()
+      progress(0.65); await nextFrame()
       const vg = bakeVat(gz, 'gazelle_lod', 'gazelle', { idle: 'idle', walk: 'walk', run: 'run' })
+      progress(0.7)
       if (!alive) return
-      if (!field || !plan || !vw || !vg) { console.warn('herd: no field, route or far mesh', { field: !!field, plan: !!plan, vw: !!vw, vg: !!vg }); return }
+      if (!field || !plan || !vw || !vg) { console.warn('herd: no field, route or far mesh', { field: !!field, plan: !!plan, vw: !!vw, vg: !!vg }); fail('兽群没能加载出来。'); return }
       const gpu = (gl as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend === true
       const counts = gpu ? COUNT.high : COUNT.cpu
       const liteCounts = gpu ? COUNT.lite : COUNT.cpu
@@ -1019,20 +1117,39 @@ export function Herd({ diorama, route, terrain, urls }: { diorama: Diorama; rout
       const sim = gpu ? gpuSim(gl, field, plan, agents) : cpuSim(field, plan, agents)
       if (gpu) await (sim as ReturnType<typeof gpuSim>).warm().catch(err => console.warn('herd compute', err))
       if (!alive) { sim.dispose(); return }
+      progress(0.85)
       made = new HerdWorld(sim, { field, route: plan, vats: { wildebeest: vw, gazelle: vg } }, scene, counts, liteCounts)
       setWorld(made)
-    })().catch(err => console.warn('herd', err))
+    })().catch(err => { console.warn('herd', err); if (alive) fail('兽群没能加载出来。') })
     return () => { alive = false; made?.dispose() }
   }, [urls, terrain, diorama, route, gl, scene])
 
-  // Pipelines are built before the herd shows (as for the P2 creatures).
+  // Pipelines are built before the herd shows (as for the P2 creatures); then the camera frames the crossing.
   useEffect(() => {
     if (!world) return
     holder.add(world.group)
     let alive = true
-    precompile(gl, scene, get().camera).catch(() => {}).finally(() => { if (alive) { holder.visible = true; setReady(true) } })
+    precompile(gl, scene, get().camera).catch(() => {}).finally(() => {
+      if (!alive) return
+      holder.visible = true
+      setReady(true)
+      useGame.setState({ migration: 'on', migrationLoad: 1 })
+      frameCrossing(world, get)
+    })
     return () => { alive = false; holder.remove(world.group) }
   }, [world, holder, gl, scene, get])
+
+  // Each press of the button (migrationRun) asks for one more lap; the lap's phases go to the button and the toast.
+  useEffect(() => {
+    if (!world) return
+    world.onPhase = p => {
+      const g = useGame.getState()
+      useGame.setState({ migrationPhase: PHASES[p].label, ...(p === 'done' ? { migration: 'done' as const } : {}) })
+      if (!g.photo) g.say(PHASES[p].say, p === 'cross' ? 'warn' : 'info')
+    }
+    return () => { world.onPhase = () => {} }
+  }, [world])
+  useEffect(() => { if (world && ready) world.request(run) }, [world, ready, run])
 
   useEffect(() => { world?.setLite(lite) }, [world, lite])
 
