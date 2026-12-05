@@ -7,6 +7,8 @@ tools/.hd-cache/
 # KTX2 build (vite.ktx2.config.ts): KTX2 copies of public/models (npm run ktx2:models) and its build output
 ktx2/
 dist-ktx2/
+# Release packages of the three versions (npm run release)
+release/
 .env*
 !.env.example
 .meshy/

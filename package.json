@@ -13,7 +13,8 @@
     "ktx2:models": "node tools/ktx2.mjs",
     "dev:ktx2": "vite --config vite.ktx2.config.ts",
     "build:ktx2": "tsc --noEmit && vite build --config vite.ktx2.config.ts",
-    "preview:ktx2": "vite preview --config vite.ktx2.config.ts"
+    "preview:ktx2": "vite preview --config vite.ktx2.config.ts",
+    "release": "node tools/release.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",
