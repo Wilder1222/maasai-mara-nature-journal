@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "dev:hd": "vite --config vite.hd.config.ts",
+    "build:hd": "vite build --config vite.hd.config.ts",
+    "preview:hd": "vite preview --config vite.hd.config.ts"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",

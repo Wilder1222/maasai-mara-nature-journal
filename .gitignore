@@ -1,5 +1,9 @@
 node_modules/
 dist/
+# HD build (vite.hd.config.ts): packed originals, its build output and the native basisu download
+hd/
+dist-hd/
+tools/.hd-cache/
 .env*
 !.env.example
 .meshy/
