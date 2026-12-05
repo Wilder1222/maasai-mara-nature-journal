@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
 import { Canvas } from '@react-three/fiber'
 import * as THREE from 'three/webgpu'
 import { Experience } from './scene/Experience'
@@ -6,6 +6,9 @@ import { TopBar, ViewDock, Toast, Veil } from './ui/Hud'
 import { GuideRail } from './ui/Guide'
 import { InfoCard } from './ui/InfoCard'
 import { Passport, Quiz } from './ui/Modals'
+import { Album } from './ui/Album'
+import { PhotoOverlay } from './ui/PhotoMode'
+import { countPhotos } from './data/album'
 import { useGame } from './store/game'
 import { sfx } from './audio/sound'
 import { LOOK } from './scene/look'
@@ -30,6 +33,8 @@ async function createRenderer(defaults: { canvas: unknown }) {
 
 export default function App() {
   const modal = useGame(s => s.modal)
+  const photo = useGame(s => s.photo)
+  useEffect(() => { countPhotos().then(n => useGame.getState().setAlbumCount(n)) }, [])
   return <main className="relative w-full h-full" onPointerDown={() => sfx.unlock()}>
     <Canvas
       shadows
@@ -45,13 +50,17 @@ export default function App() {
       <Suspense fallback={null}><Experience /></Suspense>
     </Canvas>
     <div className="absolute inset-0 pointer-events-none z-30">
-      <TopBar />
-      <GuideRail />
-      <InfoCard />
-      <ViewDock />
-      <Toast />
+      {/* The photo mode puts the HUD away: only its viewfinder is over the frame. */}
+      {photo ? <PhotoOverlay /> : <>
+        <TopBar />
+        <GuideRail />
+        <InfoCard />
+        <ViewDock />
+        <Toast />
+      </>}
       {modal === 'passport' && <Passport />}
       {modal === 'quiz' && <Quiz />}
+      {modal === 'album' && <Album />}
       <Veil />
     </div>
   </main>

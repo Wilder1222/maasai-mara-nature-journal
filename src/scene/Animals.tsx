@@ -6,7 +6,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { SPECIES, SPECIES_BY_ID, type SpeciesId } from '../data/species'
 import type { Diorama, Spot } from './parse'
-import { afterFirstScreen, animalProbes, animalTaps, animalWhere, disposeObject, gltfLoader, spawnEffect } from './runtime'
+import { afterFirstScreen, animalHeight, animalProbes, animalTaps, animalWhere, disposeObject, gltfLoader, spawnEffect } from './runtime'
 import type { Terrain } from './terrain'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -211,7 +211,8 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
   useEffect(() => {
     instances.forEach(i => group.add(i.home))
     animalWhere.set(id, instances[0].home.position)
-    return () => { instances.forEach(i => { group.remove(i.home); i.mixer?.stopAllAction() }); animalWhere.delete(id) }
+    animalHeight.set(id, HEIGHT[id] * instances[0].home.scale.y)
+    return () => { instances.forEach(i => { group.remove(i.home); i.mixer?.stopAllAction() }); animalWhere.delete(id); animalHeight.delete(id) }
   }, [group, instances, id])
   // Each spot's height above the terrain is kept while roaming (the hippo stands deeper than the bed's top).
   useEffect(() => {

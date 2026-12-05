@@ -9,6 +9,7 @@ import { Herd } from './Herd'
 import { Weather } from './Weather'
 import { useWorld, World } from './World'
 import { PostFX } from './PostFX'
+import { PhotoRig } from './Photo'
 
 export function Experience() {
   const data = useWorld()
@@ -26,5 +27,6 @@ export function Experience() {
     {data && <Trail route={data.route} />}
     <Effects />
     <PostFX />
+    <PhotoRig />
   </>
 }

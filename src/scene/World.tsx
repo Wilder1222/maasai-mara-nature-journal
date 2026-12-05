@@ -5,8 +5,10 @@ import type { WebGPURenderer } from 'three/webgpu'
 import { parseDiorama, Route, type Diorama } from './parse'
 import { batchStatics, type BatchReport } from './batch'
 import { createWaveField, type WaveField } from './gpu/waves'
-import { addLeafTop, groundMaterial, leafMaterial, swayMaterial, waterMaterial, WEATHER, wetMaterial, type SwayKind, type WetKind } from './gpu/materials'
+import { addLeafTop, charMaterial, groundMaterial, leafMaterial, swayMaterial, waterMaterial, WEATHER, wetMaterial, type SwayKind, type WetKind } from './gpu/materials'
 import { SKY } from './Atmosphere'
+import { ecoOn, ecoState } from './eco'
+import { photoProbe } from './Photo'
 import { postTarget, renderGate } from './PostFX'
 import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, extrasProbe, herdProbe, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
@@ -163,6 +165,9 @@ function applyShaderComponents(root: THREE.Object3D, waves: WaveField) {
       m.material = swap(mat.uuid, () => leafMaterial(mat))
     } else if (/^MATX_Top_/.test(mat.name)) {
       if (componentOn('ground')) m.material = swap(mat.uuid, () => groundMaterial(mat))
+    } else if (/^MAT_grass_tuft/.test(mat.name)) {
+      // The wildfire meadow's tufts char with the eco mask.
+      if (ecoOn()) m.material = swap(mat.uuid, () => charMaterial(mat))
     } else {
       const kind = wetKind(mat.name)
       if (kind && componentOn('wet')) m.material = swap(mat.uuid, () => wetMaterial(mat, kind))
@@ -490,6 +495,10 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       extras() { return extrasProbe.get() },
       /** The migration herd: backend, count, lap and phase, open fords, how many migrate / wait / swim / are on the far bank. */
       herd() { return herdProbe.get() },
+      /** The eco mask: per fire / water hazard its reach, how far the damage has spread, the undoing wave, the renewal glow. */
+      eco() { return ecoState.painter?.probe() ?? null },
+      /** The photo mode's framing now: subject, its screen spot and size, composition, moment, stars, caption. */
+      photo() { const f = photoProbe.get(); return { on: useGame.getState().photo, ...f, x: +f.x.toFixed(3), y: +f.y.toFixed(3), size: +f.size.toFixed(3), comp: +f.comp.toFixed(2) } },
       /** The herd's route (waypoints, gates, home) and every boid's position and state, for a top-down map. */
       herdDump() { return herdProbe.dump() },
       /** Time of day and weather: the chosen hour and weather, the hour shown on the sun track, the eased uniforms. */
@@ -612,7 +621,7 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
     <primitive object={diorama.root} />
     {scatter && <primitive object={scatter} />}
     {/* A fresh array per render, so the props that stage 2 adds get their effects (keyed by name). */}
-    <Hazards list={[...diorama.hazards]} stump={data.manifest.repair?.stump} />
+    <Hazards list={[...diorama.hazards]} bounds={diorama.bounds} stump={data.manifest.repair?.stump} />
     {children}
   </group>
 }

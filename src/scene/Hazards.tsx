@@ -6,6 +6,7 @@ import { afterFirstScreen, spawnEffect } from './runtime'
 import { repairModel } from './board'
 import { useGame } from '../store/game'
 import { FlameCard } from './Flames'
+import { EcoPainter, ecoOn, ecoState } from './eco'
 
 const easeOutBack = (x: number) => 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2
 
@@ -122,21 +123,11 @@ function PartTreeFX({ h, damaged, parts }: { h: HazardNode; damaged: boolean; pa
   return null
 }
 
-interface Tinted { mat: THREE.MeshStandardMaterial; color: THREE.Color; rough: number }
-const MURK = new THREE.Color('#5a4733')
-
+/**
+ * Polluted water: litter floats on it, and the eco mask (src/scene/eco.ts) spreads a dark green oil film from the
+ * middle; purifying sends a cyan wave out that clears it, with caustics sparkling on the bed behind it.
+ */
 function WaterFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
-  const tinted = useMemo(() => {
-    const list: Tinted[] = []
-    h.object.traverse(c => {
-      const m = c as THREE.Mesh
-      if (!m.isMesh) return
-      const mats = (Array.isArray(m.material) ? m.material : [m.material]).map(x => x.clone() as THREE.MeshStandardMaterial)
-      m.material = Array.isArray(m.material) ? mats : mats[0]
-      mats.forEach(mat => { if (mat.color) list.push({ mat, color: mat.color.clone(), rough: mat.roughness ?? 0.2 }) })
-    })
-    return list
-  }, [h])
   const trash = useMemo(() => Array.from({ length: 9 }, (_, i) => {
     const a = (i / 9) * Math.PI * 2 + Math.random(), r = Math.sqrt(Math.random()) * h.radius * 0.65
     return { x: h.center.x + Math.cos(a) * r, z: h.center.z + Math.sin(a) * r, p: Math.random() * 6, kind: i % 3, spin: Math.random() * Math.PI }
@@ -153,7 +144,6 @@ function WaterFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
   useFrame(({ clock }, dt) => {
     level.current += ((damaged ? 1 : 0) - level.current) * (1 - Math.exp(-dt * 1.6))
     const k = level.current
-    tinted.forEach(t => { t.mat.color.copy(t.color).lerp(MURK, k * 0.85); t.mat.roughness = t.rough + (0.75 - t.rough) * k })
     const g = group.current
     if (!g) return
     g.visible = k > 0.03
@@ -164,7 +154,6 @@ function WaterFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
       c.scale.setScalar(k)
     })
   })
-  useEffect(() => () => tinted.forEach(t => t.mat.dispose()), [tinted])
   return <group ref={group} visible={false}>
     {trash.map((t, i) => t.kind === 0
       ? <mesh key={i} rotation-z={Math.PI / 2} castShadow><cylinderGeometry args={[0.018, 0.018, 0.08, 10]} /><meshStandardMaterial color="#8fc1d8" roughness={0.25} transparent opacity={0.85} /></mesh>
@@ -174,12 +163,22 @@ function WaterFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
   </group>
 }
 
+/**
+ * A wildfire (or the campfire flaring up): flames light up as the eco mask's burn front (src/scene/eco.ts) reaches
+ * them, and on the meadow a ring of smaller flames rides the front itself while it spreads.
+ */
 function FireFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
   const camp = /^fire_camp/i.test(h.name)
-  const flames = useMemo(() => Array.from({ length: camp ? 6 : 7 }, (_, i) => {
-    const a = (i / 7) * Math.PI * 2 + Math.random() * 0.6, r = (camp ? 0.35 : h.radius * 0.7) * Math.sqrt(Math.random())
-    return { x: Math.cos(a) * r, z: Math.sin(a) * r, s: 0.6 + Math.random() * 0.7, p: Math.random() * 10 }
-  }), [h, camp])
+  const flames = useMemo(() => [
+    ...Array.from({ length: camp ? 6 : 7 }, (_, i) => {
+      const a = (i / 7) * Math.PI * 2 + Math.random() * 0.6, r = (camp ? 0.35 : h.radius * 0.7) * Math.sqrt(Math.random())
+      return { x: Math.cos(a) * r, z: Math.sin(a) * r, r, a, s: 0.6 + Math.random() * 0.7, p: Math.random() * 10, rim: false }
+    }),
+    ...(camp ? [] : Array.from({ length: 10 }, (_, i) => {
+      const a = (i / 10) * Math.PI * 2 + Math.random() * 0.4
+      return { x: 0, z: 0, r: 0, a, s: 0.45 + Math.random() * 0.3, p: Math.random() * 10, rim: true }
+    })),
+  ], [h, camp])
   const group = useRef<THREE.Group>(null)
   const light = useRef<THREE.PointLight>(null)
   const level = useRef(0)
@@ -202,13 +201,26 @@ function FireFX({ h, damaged }: { h: HazardNode; damaged: boolean }) {
     level.current += (goal - level.current) * (1 - Math.exp(-dt * rate))
     const k = level.current
     const g = group.current
+    // Without the eco mask (?sc=-eco) the whole fire is up at once, as before.
+    const painter = ecoState.painter
+    const spread = painter ? painter.spreadOf(h.name) : Infinity
+    const R = painter?.sites.find(s => s.name === h.name)?.R ?? 1
     if (g) {
       g.visible = k > 0.02
       g.children.forEach((c, i) => {
         const f = flames[i]
         if (!f) return
         const flick = 0.75 + 0.35 * Math.sin(clock.elapsedTime * (9 + i) + f.p)
-        c.scale.set(f.s * k, f.s * k * flick, f.s * k)
+        let reach = 1
+        if (f.rim) {
+          // On the front while it moves, dying down once it stops at the edge of the meadow.
+          const r = Math.min(spread, R) * 0.88
+          c.position.set(Math.cos(f.a) * r, -0.01, Math.sin(f.a) * r)
+          reach = damaged && spread < R * 0.98 ? Math.min(1, spread / 0.25) : 0
+        } else if (Number.isFinite(spread)) reach = THREE.MathUtils.smoothstep(spread, f.r - 0.05, f.r + 0.15)
+        const s = f.s * k * reach
+        c.scale.set(s, s * flick, s)
+        c.visible = s > 0.01
       })
     }
     if (light.current) light.current.intensity = 3 * k * (1 + 0.15 * Math.sin(clock.elapsedTime * 14))
@@ -239,9 +251,22 @@ function TrapFX({ h, active }: { h: HazardNode; active: boolean }) {
   return null
 }
 
-export function Hazards({ list, stump: stumpUrl }: { list: HazardNode[]; stump?: string }) {
+export function Hazards({ list, bounds, stump: stumpUrl }: { list: HazardNode[]; bounds: THREE.Box3; stump?: string }) {
   const state = useGame(s => s.hazards)
   const trap = useGame(s => s.trap)
+  // The eco mask over the fire and water hazards (plan 9.1); rebuilt when stage 2 brings more of them.
+  const names = list.map(h => h.name).join(',')
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the hazard names, not the fresh array
+  const painter = useMemo(() => (ecoOn() ? new EcoPainter(bounds, list) : null), [names, bounds])
+  useEffect(() => {
+    ecoState.painter = painter
+    return () => { if (ecoState.painter === painter) ecoState.painter = null }
+  }, [painter])
+  useFrame((_, dt) => {
+    if (!painter) return
+    const hz = useGame.getState().hazards
+    painter.update(Math.min(dt, 0.1), n => !!hz[n]?.damaged)
+  })
   const [stump, setStump] = useState<THREE.Object3D | null>(null)
   // Only needed once a tree falls, so it waits for the first screen.
   useEffect(() => {

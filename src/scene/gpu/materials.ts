@@ -8,6 +8,7 @@ import {
 } from 'three/tsl'
 import type { WaveField } from './waves'
 import { grainTexture, leafTexture } from './noise'
+import { caustics, charAmount, charColor, ecoMask, ecoMaskAt, emberGlow, FRESH, oilSheen } from '../eco'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL node graphs are typed loosely here */
 type Node = any
@@ -129,6 +130,7 @@ export function wetMaterial(src: THREE.Material, kind: WetKind) {
   const wet = WEATHER.wetness.mul(exposure)
   let darken: Node = mix(float(1), float(w.dark), wet)
   let rough: Node = mix(materialRoughness, float(w.rough), wet)
+  let glow: Node = null
   if (w.puddles) {
     // Puddles on flat ground, in patches about a metre across, once the ground is soaked; rain rings on them.
     const n = texture(grainTexture(), positionWorld.xz.div(1.6)).r
@@ -136,7 +138,7 @@ export function wetMaterial(src: THREE.Material, kind: WetKind) {
     darken = darken.mul(mix(float(1), float(0.8), puddle))
     rough = mix(rough, float(0.08), puddle)
     const rings = ringsInRain(positionWorld.xz, length(fwidth(positionWorld.xz)))
-    m.emissiveNode = materialEmissive.add(ringGlint(rings.z.mul(puddle).mul(0.3)))
+    glow = materialEmissive.add(ringGlint(rings.z.mul(puddle).mul(0.3)))
   }
   if (m.normalMap && w.relief < 1) {
     // A film of water fills the fine relief as the ground soaks.
@@ -145,8 +147,32 @@ export function wetMaterial(src: THREE.Material, kind: WetKind) {
     m.normalNode = nm
   }
   const base = vec4(materialColor)
-  m.colorNode = vec4(base.rgb.mul(darken), base.a)
+  let color: Node = base.rgb.mul(darken)
+  if (kind === 'ground' || kind === 'road') {
+    // Plan 9.1 eco mask: a wildfire chars the ground (ember line at its front), the regrowth greens it again.
+    const e = ecoMask()
+    const burnt = charAmount(e.r)
+    color = mix(color, charColor(), burnt)
+    color = mix(color, FRESH.mul(luminance(color).mul(0.8).add(0.35)), e.g.mul(0.5))
+    rough = mix(rough, float(0.97), burnt)
+    glow = (glow ?? materialEmissive).add(emberGlow(e.a, e.r))
+  }
+  if (glow) m.emissiveNode = glow
+  m.colorNode = vec4(color, base.a)
   m.roughnessNode = rough
+  return m
+}
+
+/**
+ * Tufts of the wildfire meadow (MAT_grass_tuft): their own material, charred where the eco mask has burnt, with
+ * the ember line on them while the fire spreads.
+ */
+export function charMaterial(src: THREE.Material) {
+  const m = asNodeMaterial(new THREE.MeshStandardNodeMaterial(), src)
+  const e = ecoMask()
+  const base = vec4(materialColor)
+  m.colorNode = vec4(mix(base.rgb, charColor(), charAmount(e.r)), base.a)
+  m.emissiveNode = materialEmissive.add(emberGlow(e.a, e.r).mul(0.7))
   return m
 }
 
@@ -213,20 +239,37 @@ export function waterMaterial(src: THREE.Material, waves: WaveField, river: bool
   const far = float(1).sub(smoothstep(0.8, 3.0, fwidth(uvA).length().mul(waves.resolution)))
   const shore = smoothstep(0.02, 0.3, alpha)
   const rings = ringsInRain(wp, length(fwidth(wp))).toVar()
+  // Plan 9.1 eco mask: b = the oil film of a polluted pool (ragged edge from the grain noise), a = the cyan wave of
+  // the purifying, g = the clear-water sparkle behind it.
+  const eco = ecoMask()
+  const grain = texture(grainTexture(), wp.div(0.7)).r
+  const oil = smoothstep(grain.sub(0.15), grain.add(0.15), eco.b.mul(1.1))
   const slope = sA.mul(river ? 0.16 : 0.11).add(sB.mul(river ? 0.07 : 0.05)).mul(far.mul(0.75).add(0.25))
     .add(rings.xy.mul(WEATHER.rain).mul(far))
     .mul(shore)
+    // An oil film calms the ripples.
+    .mul(float(1).sub(oil.mul(0.75)))
   const nWorld = normalize(vec3(slope.x.negate(), 1, slope.y.negate()))
   const nView = normalize(cameraViewMatrix.mul(vec4(nWorld, 0)).xyz)
   m.normalNode = nView
+  // Thin-film colours on the oil (by view angle and noise), the purifying wave, both dimmed at night.
+  const sheen = oilSheen(grain.mul(1.7).add(float(1).sub(nView.z).mul(1.3)).add(time.mul(0.03)))
+    .mul(vec3(0.7, 1.0, 0.55)).mul(oil.mul(0.035))
+  // Only over the oil it clears (a fire front nearby never tints the pool).
+  const wave = vec3(0.25, 0.9, 1.0).mul(eco.a.mul(eco.a).mul(smoothstep(0, 0.06, eco.b)).mul(2.4))
   m.emissiveNode = ringGlint(rings.z.mul(shore).mul(0.35))
+    .add(sheen.mul(WEATHER.light))
+    .add(wave.mul(WEATHER.light.mul(0.5).add(0.5)))
 
-  m.colorNode = vec4(rgba.rgb.mul(materialColor.rgb), 1)
+  m.colorNode = vec4(mix(rgba.rgb.mul(materialColor.rgb), vec3(0.02, 0.045, 0.015), oil.mul(0.9)), 1)
   // The viewport copy runs in its node's updateBefore, which needs a live render pass: keep it out of compileAsync.
   m.userData.viewportCopy = true
-  // Bed behind the surface, bent by the ripples more where the water is deeper.
-  m.backdropNode = viewportSharedTexture(screenUV.add(nView.xy.mul(0.022).mul(alpha))).rgb
-  m.backdropAlphaNode = float(1).sub(alpha).mul(luminance(materialColor.rgb).clamp(0, 1))
+  // Bed behind the surface, bent by the ripples more where the water is deeper; caustics of the sun on the shallow
+  // bed (brighter right after a purifying), hidden under oil.
+  const bed = viewportSharedTexture(screenUV.add(nView.xy.mul(0.022).mul(alpha))).rgb
+  const shine = caustics().mul(float(0.16).add(eco.g.mul(1.3))).mul(float(1).sub(oil)).mul(float(1).sub(alpha)).mul(WEATHER.light)
+  m.backdropNode = bed.mul(shine.add(1))
+  m.backdropAlphaNode = float(1).sub(alpha).mul(luminance(materialColor.rgb).clamp(0, 1)).mul(float(1).sub(oil.mul(0.85)))
   return m
 }
 
@@ -251,7 +294,14 @@ export function swayMaterial(src: THREE.Material, kind: SwayKind) {
     .add(0.4)
   const flutter = sin(time.mul(6.3).add(base.x.mul(17.3)).add(base.z.mul(11.1))).mul(0.14)
   const amt = gust.add(flutter).mul(bend).mul(base.w).mul(SWAY[kind]).mul(WIND.strength)
-  m.positionNode = p.add(vec3(WIND.dir.x.mul(amt), abs(amt).mul(bend).mul(-0.35), WIND.dir.y.mul(amt)))
+  // Eco mask: a tuft the wildfire reached burns down to stubble (and grows back with the regrowth wave).
+  const stub = float(1).sub(ecoMaskAt(base.xz).r.mul(0.72))
+  const grown = base.xyz.add(p.sub(base.xyz).mul(vec3(1, stub, 1)))
+  m.positionNode = grown.add(vec3(WIND.dir.x.mul(amt), abs(amt).mul(bend).mul(-0.35), WIND.dir.y.mul(amt)).mul(stub))
+  const e = ecoMask()
+  const tone = vec4(materialColor)
+  const burnt = mix(tone.rgb, charColor(), charAmount(e.r))
+  m.colorNode = vec4(mix(burnt, FRESH, e.g.mul(0.45)), tone.a)
   return m
 }
 

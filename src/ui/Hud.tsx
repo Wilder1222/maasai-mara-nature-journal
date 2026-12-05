@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Car, CloudRain, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sparkles, Sun, Sunrise, Sunset, Volume2, VolumeX, Wind } from 'lucide-react'
+import { BookOpen, Camera, Car, CloudRain, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sparkles, Sun, Sunrise, Sunset, Volume2, VolumeX, Wind } from 'lucide-react'
 import { useGame, type Period, type View, type Weather } from '../store/game'
 import { TILE_BY_ID } from '../data/tiles'
 import { sfx } from '../audio/sound'
@@ -134,6 +134,7 @@ export function ViewDock() {
   const view = useGame(s => s.view)
   const setView = useGame(s => s.setView)
   const zoomBy = useGame(s => s.zoomBy)
+  const setPhoto = useGame(s => s.setPhoto)
   const dest = useGame(s => s.dest)
   return <div className="absolute left-4 bottom-4 flex items-end gap-2 pointer-events-none">
     <div className="card p-1.5 flex gap-1 pointer-events-auto" role="radiogroup" aria-label="视角">
@@ -143,6 +144,11 @@ export function ViewDock() {
     <div className="card p-1 flex flex-col pointer-events-auto">
       <button className="icon-btn" onClick={() => zoomBy(2.5)} aria-label="放大"><Plus size={18} /></button>
       <button className="icon-btn" onClick={() => zoomBy(-2.5)} aria-label="缩小"><Minus size={18} /></button>
+    </div>
+    <div className="card p-1.5 pointer-events-auto">
+      <button className="chip text-ink hover:bg-clay/15" onClick={() => { sfx.click(); setPhoto(true) }} title="微缩移轴摄影：抓拍动物发脾气的瞬间">
+        <Camera size={16} />摄影模式
+      </button>
     </div>
     {dest && <div className="card px-4 py-2.5 text-[13px] font-semibold rise pointer-events-auto">
       <span className="inline-block w-2 h-2 rounded-full bg-clay mr-2 animate-pulse" />吉普车正驶往 · {TILE_BY_ID[dest].short}

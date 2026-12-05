@@ -846,9 +846,9 @@ class HerdWorld {
 
   centre() {
     const { pos, N } = this.sim
-    let x = 0, z = 0, n = 0
-    for (let i = 0; i < N; i++) if (this.isActive(i)) { x += pos[i * 4]; z += pos[i * 4 + 2]; n++ }
-    return n ? new THREE.Vector3(x / n, 0, z / n) : null
+    let x = 0, y = 0, z = 0, n = 0
+    for (let i = 0; i < N; i++) if (this.isActive(i)) { x += pos[i * 4]; y += pos[i * 4 + 1]; z += pos[i * 4 + 2]; n++ }
+    return n ? new THREE.Vector3(x / n, y / n, z / n) : null
   }
 
   private isActive(i: number) {
@@ -941,7 +941,10 @@ class HerdWorld {
       this.readStats()
       this.placeHits()
       herdState.crossing = this.swimmers.length ? this.swimmers.reduce((a, p) => a.set(a.x + p[0] / this.swimmers.length, 0, a.z + p[2] / this.swimmers.length), new THREE.Vector3()) : null
+      herdState.centre = this.centre()
     }
+    // A scatter (wide radius) counts fully, a startle of the nearest few half.
+    herdState.fear = c.fear[3] * (c.fear[2] > 1.5 ? 1 : 0.5)
     // Rings on the water where they swim, and a splash now and then.
     if (this.swimmers.length && (this.rippleT -= dt) <= 0) {
       this.rippleT = 0.5
@@ -1060,7 +1063,7 @@ export function Herd({ diorama, route, terrain, urls }: { diorama: Diorama; rout
   useEffect(() => {
     herdProbe.get = () => (world ? world.probe(ready) : { ready: false })
     herdProbe.dump = () => world?.dump() ?? null
-    return () => { herdProbe.get = () => null; herdProbe.dump = () => null; herdState.crossing = null }
+    return () => { herdProbe.get = () => null; herdProbe.dump = () => null; herdState.crossing = null; herdState.centre = null; herdState.fear = 0 }
   }, [world, ready])
 
   // ?debug&herdx=N: N steps a frame (a time-lapse of the laps for the test script).

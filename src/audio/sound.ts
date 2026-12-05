@@ -124,6 +124,8 @@ export const sfx = {
   engine() { tone('sawtooth', 70, 95, 1.1, 0.05, 0, 400) },
   rain() { hiss(3.2, 5000, 0.1, 0, 0.3, 'highpass') },
   splash() { hiss(0.6, 1400, 0.25, 0, 0.6) },
+  /** A camera shutter: the blind opening and closing. */
+  shutter() { hiss(0.035, 4200, 0.4, 0, 1.2, 'highpass'); tone('square', 1900, 900, 0.03, 0.05, 0, 3000); hiss(0.05, 2600, 0.32, 0.08, 1.0) },
   animal(id: string, angry: boolean) {
     const k = angry ? 1.6 : 1
     switch (id) {

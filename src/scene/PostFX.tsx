@@ -1,12 +1,14 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three/webgpu'
-import { Fn, float, luminance, mix, pass, renderOutput, screenUV, select, vec3, vec4 } from 'three/tsl'
+import { Fn, abs, convertToTexture, float, length, luminance, mix, pass, renderOutput, screenUV, select, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl'
 import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
 import { smaa } from 'three/addons/tsl/display/SMAANode.js'
+import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js'
 import { LOOK } from './look'
 import { useQuality } from './quality'
+import { useGame } from '../store/game'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL node graphs are typed loosely here */
 type Node = any
@@ -36,6 +38,38 @@ const grade = Fn(([c]: [Node]) => {
 })
 
 /**
+ * Plan 9.1 / 4.7 tilt-shift (the photo mode): a sharp band across the frame at `focus` (screen y, 0 at the top),
+ * `band` high on each side of it, and a blur that grows above and below, as a real tilted lens makes the board look
+ * like a miniature. `amount` eases the blur in and out. Set by src/scene/Photo.tsx.
+ */
+export const TILT = { focus: uniform(0.55), band: uniform(0.1), amount: uniform(0) }
+
+/**
+ * The tilt-shift stage: the finished frame, a Gaussian blur of it at half resolution and a second one of that at
+ * quarter resolution (for the far ends), mixed by the distance from the focus band. A little more colour and a soft vignette for
+ * the miniature look.
+ */
+function tiltShift(frame: Node) {
+  // SMAA already draws into its own target: sample that rather than copy the frame once more.
+  const sharp = (frame as any).getTextureNode?.() ?? convertToTexture(frame)
+  // r181 takes `resolutionScale` (the bundled types still say `resolution`).
+  const soft = gaussianBlur(sharp, TILT.amount.mul(1.6), 4, { resolutionScale: 0.5 } as any)
+  // The far blur at quarter resolution: the same reach (sigma 4 x 2.4 x 4 = 6 x 3.2 x 2 full-resolution px) for a
+  // quarter of the pixels and fewer taps.
+  // Fed the first blur's own texture: passing the node itself would copy it into one more full-size target first.
+  const softer = gaussianBlur((soft as any).getTextureNode(), TILT.amount.mul(2.4), 4, { resolutionScale: 0.25 } as any)
+  const d = abs(screenUV.y.sub(TILT.focus))
+  const k = smoothstep(TILT.band, TILT.band.add(0.3), d).mul(TILT.amount.clamp(0, 1))
+  const a = mix(sharp.rgb, soft.rgb, k.mul(2).clamp(0, 1))
+  const c = mix(a, softer.rgb, k.mul(2).sub(1).clamp(0, 1))
+  const l = luminance(c)
+  const rich = mix(vec3(l), c, float(1).add(TILT.amount.mul(0.12)))
+  const v = length(screenUV.sub(0.5).mul(vec2(1.0, 0.8)))
+  const vignette = float(1).sub(smoothstep(0.42, 0.85, v).mul(TILT.amount.mul(0.28)))
+  return vec4(rich.mul(vignette).clamp(0, 1), 1)
+}
+
+/**
  * WebGPU post stack (TSL nodes, runs on the WebGL2 fallback too):
  *   scene pass -> GTAO (half resolution, normals rebuilt from depth) -> AgX tone map + sRGB
  *   -> grade -> SMAA.
@@ -50,6 +84,8 @@ export function PostFX() {
 
   // The 'lite' tier rebuilds the stack without the GTAO pass (its own render costs CPU as well as GPU time).
   const lite = useQuality(s => s.quality === 'lite')
+  // The photo mode adds the tilt-shift stage (its passes cost nothing while it is off).
+  const photo = useGame(s => s.photo)
 
   const { post, target } = useMemo(() => {
     const q = params()
@@ -81,9 +117,10 @@ export function PostFX() {
     const aa = q.get('aa') ?? 'smaa'
     if (aa === 'smaa') out = smaa(out)
     else if (aa === 'fxaa') out = fxaa(out)
+    if (photo) out = tiltShift(out)
     p.outputNode = out
     return { post: p, target: scenePass.renderTarget }
-  }, [gl, scene, camera, lite])
+  }, [gl, scene, camera, lite, photo])
 
   // A rebuilt stack (quality change) has already set its own target: only clear the pointer if it is still ours.
   useEffect(() => () => {

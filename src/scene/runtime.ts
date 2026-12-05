@@ -79,8 +79,14 @@ export const extrasProbe: { get: () => unknown } = { get: () => null }
 /** State of the migration herd (Herd.tsx), for the ?debug helpers (dump: route and every boid); null until it is set up. */
 export const herdProbe: { get: () => unknown; dump: () => unknown } = { get: () => null, dump: () => null }
 
-/** Where the migration herd is swimming across the river now (null when nobody is in the water): the crocodile heads there. */
-export const herdState: { crossing: THREE.Vector3 | null } = { crossing: null }
+/**
+ * The migration herd for the rest of the scene: where it is swimming across the river now (null when nobody is in
+ * the water; the crocodile heads there), its centre (the photo mode frames it) and how scared it is (0..1).
+ */
+export const herdState: { crossing: THREE.Vector3 | null; centre: THREE.Vector3 | null; fear: number } = { crossing: null, centre: null, fear: 0 }
+
+/** Height of each species' lead animal in board units (Animals.tsx), for the photo mode's framing. */
+export const animalHeight = new Map<string, number>()
 
 const shared = new Map<string, Promise<GLTF>>()
 /**

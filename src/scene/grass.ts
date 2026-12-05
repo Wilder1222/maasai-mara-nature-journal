@@ -5,6 +5,7 @@ import {
 } from 'three/tsl'
 import { WIND } from './gpu/materials'
 import { grainTexture } from './gpu/noise'
+import { charAmount, charColor, ecoMask, emberGlow, FRESH } from './eco'
 import { asset } from '../asset'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- TSL node graphs are typed loosely here */
@@ -151,7 +152,10 @@ function shellMaterial(groundMat: THREE.MeshStandardMaterial, mask: THREE.Textur
   // Clumps about 10 cm across: taller and lighter, with lower, darker grass between them (what reads from afar).
   const g = grainTexture()
   const clump = smoothstep(0.32, 0.68, texture(g, q.div(0.45)).r.mul(0.7).add(texture(g, q.div(0.26).add(0.31)).g.mul(0.3)))
-  const k = texture(mask, uv()).r.mul(mix(float(0.5), float(1.05), clump))
+  // Eco mask (plan 9.1): where the wildfire burnt, the blades are stubble; the regrowth wave raises them again.
+  const eco = ecoMask()
+  const burnt = charAmount(eco.r)
+  const k = texture(mask, uv()).r.mul(mix(float(0.5), float(1.05), clump)).mul(float(1).sub(burnt.mul(0.85)))
   const qb = vec2(q.x.mul(0.8).sub(q.y.mul(0.6)), q.x.mul(0.6).add(q.y.mul(0.8))).add(17.3)
   const a = blades(q, level, k, float(52), float(0.55), float(1.0), float(0.48), fwidth(q.x).mul(52))
   const b = blades(qb, level, k, float(83), float(0.3), float(0.8), float(0.42), fwidth(q.x).mul(83))
@@ -168,7 +172,10 @@ function shellMaterial(groundMat: THREE.MeshStandardMaterial, mask: THREE.Textur
   const shade = mix(float(0.82), float(1.0), level).mul(mix(float(0.82), float(1.15), rel))
     .mul(tone.mul(0.18).add(0.91)).mul(mix(float(0.86), float(1.1), clump))
   const warm = mix(vec3(1, 1, 1), vec3(1.02, 1.04, 0.8), level)   // tips a little more straw-yellow
-  m.colorNode = base.mul(shade).mul(warm)
+  const blade = mix(base.mul(warm), charColor(), burnt)
+  m.colorNode = mix(blade, FRESH.mul(1.1), eco.g.mul(0.6)).mul(shade)
+  // The burning front glows through the stubble.
+  if (m instanceof THREE.MeshStandardNodeMaterial) m.emissiveNode = emberGlow(eco.a, eco.r).mul(0.6)
   m.opacityNode = hit
   m.alphaTest = 0.5
   return m

@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Award, RotateCcw, X } from 'lucide-react'
+import { Award, Images, RotateCcw, X } from 'lucide-react'
 import { SPECIES } from '../data/species'
 import { asset } from '../asset'
 import { QUIZ } from '../data/quiz'
 import { useGame, type StampId } from '../store/game'
 import { sfx } from '../audio/sound'
 
-function Frame({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
+export function Frame({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   return <div className="absolute inset-0 grid place-items-center bg-ink/25 backdrop-blur-[2px] pointer-events-auto" onClick={onClose}>
     <div role="dialog" aria-modal="true" aria-label={title} className="card rise w-[min(720px,92vw)] max-h-[88vh] overflow-y-auto scroll-thin p-6 relative" onClick={e => e.stopPropagation()}>
       <button className="icon-btn absolute right-3 top-3" onClick={onClose} aria-label="关闭"><X size={18} /></button>
@@ -19,6 +19,7 @@ export function Passport() {
   const stamps = useGame(s => s.stamps)
   const setModal = useGame(s => s.setModal)
   const reset = useGame(s => s.resetPassport)
+  const albumCount = useGame(s => s.albumCount)
   const items: { id: StampId; label: string; art?: string; rare?: boolean }[] = [
     ...SPECIES.map(s => ({ id: s.id as StampId, label: s.name, art: s.art })),
     { id: 'ranger', label: '反盗猎护林员', rare: true },
@@ -48,7 +49,8 @@ export function Passport() {
         </figure>
       })}
     </div>
-    <div className="mt-5 flex justify-end">
+    <div className="mt-5 flex justify-between">
+      <button className="chip text-ink hover:bg-clay/15" onClick={() => setModal('album')}><Images size={15} />探险相册 · <span className="tabular-nums">{albumCount}</span> 张</button>
       <button className="chip text-ink-soft hover:bg-clay/15" onClick={() => { if (confirm('清空护照里的全部印章？')) reset() }}><RotateCcw size={14} />重新开始</button>
     </div>
   </Frame>

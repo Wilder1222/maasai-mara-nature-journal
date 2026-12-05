@@ -48,11 +48,16 @@ interface GameState {
   hazards: Record<string, HazardInfo>
   trap: string | null
   stamps: Partial<Record<StampId, number>>
-  reaction: { id: SpeciesId; mood: Mood; tick: number } | null
+  /** The latest temper reaction; `at` is performance.now() then (the photo mode scores the moment). */
+  reaction: { id: SpeciesId; mood: Mood; tick: number; at: number } | null
   alert: { from: SpeciesId | 'fire'; tick: number } | null
   card: Card | null
   toast: Toast | null
-  modal: null | 'passport' | 'quiz'
+  modal: null | 'passport' | 'quiz' | 'album'
+  /** Plan 9.1 photo mode: the female explorer's camera, tilt-shift on, the HUD put away. */
+  photo: boolean
+  /** Photos in the album (IndexedDB, src/data/album.ts). */
+  albumCount: number
   muted: boolean
   honk: number
   shake: number
@@ -79,6 +84,8 @@ interface GameState {
   stamp: (id: StampId) => void
   say: (text: string, tone?: Toast['tone']) => void
   setModal: (m: GameState['modal']) => void
+  setPhoto: (on: boolean) => void
+  setAlbumCount: (n: number) => void
   toggleMute: () => void
   zoomBy: (delta: number) => void
   shakeCamera: () => void
@@ -108,6 +115,8 @@ export const useGame = create<GameState>((set, get) => ({
   card: { type: 'reserve' },
   toast: null,
   modal: null,
+  photo: false,
+  albumCount: 0,
   muted: false,
   honk: 0,
   shake: 0,
@@ -160,7 +169,8 @@ export const useGame = create<GameState>((set, get) => ({
   },
   openCard: card => set({ card }),
   react: (id, mood) => {
-    set({ reaction: { id, mood, tick: next() }, card: { type: 'species', id } })
+    // In the photo mode the card stays shut: it would cover the shot.
+    set(s => ({ reaction: { id, mood, tick: next(), at: performance.now() }, card: s.photo ? null : { type: 'species', id } }))
     get().stamp(id)
   },
   alertFrom: from => set({ alert: { from, tick: next() } }),
@@ -204,6 +214,8 @@ export const useGame = create<GameState>((set, get) => ({
   },
   say: (text, tone = 'info') => set({ toast: { text, tone, tick: next() } }),
   setModal: modal => set({ modal }),
+  setPhoto: on => set(on ? { photo: true, card: null, modal: null } : { photo: false }),
+  setAlbumCount: albumCount => set({ albumCount }),
   toggleMute: () => set(s => ({ muted: !s.muted })),
   zoomBy: delta => set({ zoom: { delta, tick: next() } }),
   shakeCamera: () => set({ shake: next() }),

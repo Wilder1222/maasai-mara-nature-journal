@@ -113,6 +113,11 @@ body {
 @keyframes rise { from { transform: translateY(10px); opacity: 0 } to { transform: none; opacity: 1 } }
 .rise { animation: rise .28s ease-out both; }
 
+/* Photo mode: the shutter's white blink. */
+@keyframes shutter-flash { from { opacity: .8 } to { opacity: 0 } }
+.shutter-flash { animation: shutter-flash .35s ease-out both; }
+
 @media (prefers-reduced-motion: reduce) {
   .stamp.fresh, .toast, .rise { animation: none; }
+  .shutter-flash { animation: none; opacity: 0; }
 }
