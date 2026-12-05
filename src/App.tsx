@@ -12,6 +12,7 @@ import { countPhotos } from './data/album'
 import { useGame } from './store/game'
 import { sfx } from './audio/sound'
 import { LOOK } from './scene/look'
+import { ktx2Loader } from './scene/runtime'
 
 /**
  * three.js WebGPURenderer: WebGPU where the browser has it, otherwise its WebGL2 backend
@@ -28,6 +29,8 @@ async function createRenderer(defaults: { canvas: unknown }) {
     trackTimestamp: q.has('perf'),
   })
   await renderer.init()
+  // Which GPU block formats the KTX2 textures may be transcoded to (needs the initialised backend).
+  ktx2Loader.detectSupport(renderer)
   return renderer
 }
 

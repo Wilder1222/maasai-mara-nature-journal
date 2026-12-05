@@ -1,11 +1,21 @@
 import * as THREE from 'three'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { useGame } from '../store/game'
+import { asset } from '../asset'
 
-// Loaders accept the compressed glTF the asset pipeline produces (Meshopt geometry, WebP textures).
+/**
+ * KTX2 (Basis Universal) textures, transcoded in a worker to the GPU's own block format (BC7 on desktop, ASTC or
+ * ETC2 on phones), so they stay compressed in GPU memory (tools/ktx2.mjs). The transcoder (basis/, copied from
+ * three by vite.config.ts) is only fetched with the first KTX2 file. detectSupport() runs in App.tsx once the
+ * renderer is up, before any model loads.
+ */
+export const ktx2Loader = new KTX2Loader().setTranscoderPath(asset('basis/')).setWorkerLimit(2)
+
+// Loaders accept the compressed glTF the asset pipeline produces (Meshopt geometry, WebP and KTX2 textures).
 // No Draco: its decoder would have to ship as separate files, and no asset uses it.
-export const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+export const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2Loader)
 
 /**
  * Resolves once the first screen is up (the loading veil has lifted) and the browser has an idle moment.

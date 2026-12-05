@@ -74,6 +74,35 @@ export function attachPieces(root: THREE.Object3D, gltfs: GLTF[]) {
   return added
 }
 
+const SLOTS = ['map', 'normalMap', 'emissiveMap'] as const
+
+/**
+ * One GPU copy of a texture that several plate files carry (the wall strata: the same `wall_strata` image in 8
+ * plates, 2.8 MB each on the GPU as WebP): the copies are swapped for the first one before anything is drawn, so
+ * they are never uploaded. Textures match by name and size.
+ */
+function shareTextures(gltfs: GLTF[]) {
+  const first = new Map<string, THREE.Texture>()
+  for (const g of gltfs) g.scene.traverse(o => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[]) {
+      for (const k of SLOTS) {
+        const t = m[k]
+        if (!t?.name) continue
+        const img = t.image as { width?: number; height?: number } | undefined
+        const key = `${k}|${t.name}|${img?.width}x${img?.height}`
+        const f = first.get(key)
+        if (!f) { first.set(key, t); continue }
+        if (f === t) continue
+        m[k] = f
+        t.dispose()
+        ;(t.image as ImageBitmap | undefined)?.close?.()
+      }
+    }
+  })
+}
+
 /** Stage 1: plates first (they hold the tile roots), then everything that hangs on them. */
 export async function loadBoard(m: Manifest, onProgress?: (k: number) => void) {
   const plates = (m.plates ?? []).map(p => p.url)
@@ -84,6 +113,7 @@ export async function loadBoard(m: Manifest, onProgress?: (k: number) => void) {
   ])
   const root = new THREE.Group()
   root.name = 'board'
+  shareTextures(gltfs.slice(0, plates.length))
   attachPieces(root, gltfs.slice(0, plates.length))
   attachPieces(root, gltfs.slice(plates.length))
   registerNightLights(root)

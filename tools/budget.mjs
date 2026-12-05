@@ -32,7 +32,7 @@ function glb(file) {
     if (/_lod$/i.test(n.name ?? '')) lodTris += meshTris[n.mesh]
     else skinned++
   }
-  // Image sizes from the WebP / PNG headers inside the binary chunk.
+  // Image sizes from the WebP / PNG / KTX2 headers inside the binary chunk.
   const images = (j.images ?? []).map(im => {
     const bv = j.bufferViews[im.bufferView]
     const at = binStart + (bv.byteOffset ?? 0)
@@ -44,6 +44,8 @@ function glb(file) {
       else if (tag === 'VP8L') { const v = s.readUInt32LE(21); w = (v & 0x3fff) + 1; h = ((v >> 14) & 0x3fff) + 1 }
       else if (tag === 'VP8X') { w = 1 + s.readUIntLE(24, 3); h = 1 + s.readUIntLE(27, 3) }
     } else if (s.readUInt32BE(0) === 0x89504e47) { w = s.readUInt32BE(16); h = s.readUInt32BE(20) }
+    // KTX2: 12-byte identifier («KTX 20»), vkFormat, typeSize, then pixelWidth and pixelHeight.
+    else if (s.toString('latin1', 1, 7) === 'KTX 20') { w = s.readUInt32LE(20); h = s.readUInt32LE(24) }
     return { w, h, mime: im.mimeType, bytes: bv.byteLength }
   })
   const maxTex = images.reduce((a, i) => Math.max(a, i.w, i.h), 0)
