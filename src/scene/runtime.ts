@@ -16,17 +16,48 @@ export const ktx2Loader = new KTX2Loader().setTranscoderPath(asset('basis/')).se
 // Loaders accept the compressed glTF the asset pipeline produces (Meshopt geometry, WebP and KTX2 textures).
 // No Draco: its decoder would have to ship as separate files, and no asset uses it.
 export const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2Loader)
+// Every model load reports to the loading veil's bar (loadMeter, below).
+{
+  const load = gltfLoader.loadAsync.bind(gltfLoader)
+  gltfLoader.loadAsync = (url: string, onProgress?: (e: ProgressEvent) => void) => load(url, e => {
+    if (e.total) loadMeter.set(url, 0.95 * e.loaded / e.total)
+    onProgress?.(e)
+  }).then(g => { loadMeter.set(url, 1); return g }, err => { loadMeter.set(url, 1); throw err })
+}
 
 /**
- * Resolves once the first screen is up (the loading veil has lifted) and the browser has an idle moment.
- * Background loads wait for it, so they do not share the network with the first screen (plan 3.1).
+ * Resolves once the board (stage 1: plates, road and water, camp, jeep, the first animals) is built and its
+ * pipelines are warm, behind the loading veil. The other loads wait for it, so they do not share the network with
+ * the board (plan 3.1); the veil stays up until they are all in too (World.tsx, `loadMeter`).
  */
 export function afterFirstScreen(): Promise<void> {
   return new Promise(resolve => {
-    const idle = () => { if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 1500 }); else setTimeout(resolve, 200) }
-    if (useGame.getState().status === 'ready') { idle(); return }
-    const off = useGame.subscribe(s => { if (s.status === 'ready') { off(); idle() } })
+    if (useGame.getState().boardUp) { setTimeout(resolve, 0); return }
+    const off = useGame.subscribe(s => { if (s.boardUp) { off(); setTimeout(resolve, 0) } })
   })
+}
+
+/**
+ * Progress of every model the sandbox opens with (the loading veil's bar): World.tsx lists them from the manifest
+ * (`expect`), and each gltfLoader.loadAsync of a listed file reports its bytes as it downloads. A file that fails
+ * counts as done, so one missing model cannot hold the veil for good. Models loaded later (the migration herd's)
+ * are not listed and do not move the bar.
+ */
+const keyOf = (u: string) => u.replace(/^(\.\/|\/)+/, '').split(/[?#]/)[0]
+export const loadMeter = {
+  files: new Map<string, number>(),
+  listeners: new Set<() => void>(),
+  expect(urls: string[]) { for (const u of urls) if (!this.files.has(keyOf(u))) this.files.set(keyOf(u), 0); this.emit() },
+  set(u: string, k: number) {
+    const key = keyOf(u), was = this.files.get(key)
+    if (was === undefined || k <= was) return
+    this.files.set(key, Math.min(1, k))
+    this.emit()
+  },
+  /** 0..1 over the listed files (each counts the same). */
+  fraction() { let s = 0; this.files.forEach(k => { s += k }); return this.files.size ? s / this.files.size : 0 },
+  complete() { return this.files.size > 0 && [...this.files.values()].every(k => k >= 1) },
+  emit() { this.listeners.forEach(l => l()) },
 }
 
 // Mutable per-frame state shared by the jeep, the trail and the camera rig.

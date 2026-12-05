@@ -36,6 +36,10 @@ function loadStamps(): Partial<Record<StampId, number>> {
 interface GameState {
   status: 'loading' | 'ready' | 'missing' | 'error'
   statusText: string
+  /** Loading veil: share of the opening models loaded (0..1); the veil lifts (status 'ready') once all are in. */
+  loadProgress: number
+  /** The board (stage 1) is built and warm behind the veil: the other loads may start (runtime.afterFirstScreen). */
+  boardUp: boolean
   at: TileId
   dest: TileId | null
   view: View
@@ -114,6 +118,8 @@ let showerToken = 0
 export const useGame = create<GameState>((set, get) => ({
   status: 'loading',
   statusText: '',
+  loadProgress: 0,
+  boardUp: false,
   at: 'camp',
   dest: null,
   view: 'orbit',

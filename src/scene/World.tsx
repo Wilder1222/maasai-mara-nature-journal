@@ -10,7 +10,7 @@ import { SKY } from './Atmosphere'
 import { ecoOn, ecoState } from './eco'
 import { photoProbe } from './Photo'
 import { postTarget, renderGate } from './PostFX'
-import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, extrasProbe, herdProbe, jeepState, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
+import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, extrasProbe, herdProbe, jeepState, loadMeter, PRIORITY, spawnEffect, tagOf, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
 import { freezeStatic, loadBoard, loadManifest, loadMore, type Manifest } from './board'
 import { Terrain, tilePieces } from './terrain'
@@ -69,14 +69,21 @@ export function useWorld() {
   const setStatus = useGame(s => s.setStatus)
   useEffect(() => {
     let alive = true
-    setStatus('loading', '0%')
-    const progress = (k: number) => setStatus('loading', `${Math.round(k * 100)}%`)
+    setStatus('loading', '铺开沙盘…')
+    // The veil's bar: every model the sandbox opens with (all but the migration herd's, which waits for its button).
+    const bar = () => {
+      if (!alive || useGame.getState().status !== 'loading') return
+      const g = useGame.getState()
+      useGame.setState({ loadProgress: Math.min(0.97, loadMeter.fraction() * 0.95), statusText: !g.boardUp ? '铺开沙盘…' : loadMeter.complete() ? '准备着色器…' : '请动物们入场…' })
+    }
+    loadMeter.listeners.add(bar)
     ;(async () => {
       const manifest = await loadManifest()
       // Split files (manifest v2, models/scripts/v2_export.py), first screen first. The v1 single diorama.glb is gone.
       if ((manifest.version ?? 1) < 2 || !manifest.plates?.length) throw new Error('public/models/manifest.json: no v2 plates')
+      loadMeter.expect(openingModels(manifest))
       const split = true
-      const board = await loadBoard(manifest, progress)
+      const board = await loadBoard(manifest)
       if (!alive) return
       const diorama = parseDiorama(board.root)
       if (board.routePoints && board.routePoints.length > 1) diorama.routePoints = board.routePoints
@@ -123,12 +130,22 @@ export function useWorld() {
     })().catch(err => {
       if (alive) setStatus('missing', String(err?.message ?? err))
     })
-    return () => { alive = false }
+    return () => { alive = false; loadMeter.listeners.delete(bar) }
   }, [setStatus, gl, scene])
   // Stage 2 replaces `data` but keeps the same wave field: dispose it only when the field itself goes.
   const waves = data?.waves
   useEffect(() => () => waves?.dispose(), [waves])
   return data
+}
+
+/**
+ * The models the sandbox opens with, for the loading bar: the board, the jeep, the props and the stump, the ten
+ * animals, the P2 creatures and the grass tuft. Not the migration herd's far wildebeest (loaded by its button).
+ */
+function openingModels(m: Manifest) {
+  const extras = Object.entries(m.extras ?? {}).filter(([id]) => id !== 'wildebeest_lod').map(([, u]) => u)
+  return [...(m.plates ?? []).map(p => p.url), ...(m.board ?? []), ...(m.jeep ? [m.jeep] : []), ...(m.props ?? []),
+    ...(m.repair?.stump ? [m.repair.stump] : []), ...(m.animals ?? []).map(id => `models/animals/${id}.glb`), ...extras, 'models/scatter.glb']
 }
 
 /**
@@ -362,19 +379,38 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
     return () => { alive = false }
   }, [gl, scene, get])
   // Stage 2 pieces: compile their pipelines in the background instead of on first sight; the grass shows after.
+  const stage2 = useRef(false)
   useEffect(() => {
     if (data.stage !== 2) return
     const grass = data.grass
-    precompile(gl, scene, get().camera).catch(() => {}).finally(() => { if (grass) grass.visible = true })
+    precompile(gl, scene, get().camera).catch(() => {}).finally(() => { if (grass) grass.visible = true; stage2.current = true })
   }, [data.stage, data.grass, gl, scene, get])
+  // The veil lifts once everything the sandbox opens with is in: the board warm (the other loads start then), every
+  // listed model loaded, stage 2 and the P2 creatures compiled, the ten animals placed; then a few calm frames.
+  // A load that never finishes holds it at most 20 s after the last model arrived.
+  const gate = useRef({ phase: 'board' as 'board' | 'rest' | 'final' | 'done', since: 0, frames: 0, calm: 0 })
   useFrame((_, dt) => {
-    const w = warm.current
-    if (!w) return
-    w.frames++
-    w.calm = dt < 0.05 ? w.calm + 1 : 0
-    if (w.calm >= 6 || w.frames > 300) {
-      warm.current = null
-      useGame.getState().setStatus('ready')
+    const w = warm.current, g = gate.current
+    if (g.phase === 'board') {
+      if (!w) return
+      w.frames++
+      w.calm = dt < 0.05 ? w.calm + 1 : 0
+      if (w.calm >= 6 || w.frames > 300) { warm.current = null; g.phase = 'rest'; useGame.setState({ boardUp: true }); loadMeter.emit() }
+      return
+    }
+    if (g.phase === 'rest') {
+      if (!loadMeter.complete()) return
+      if (!g.since) g.since = performance.now()
+      const extras = extrasProbe.get() as { ready?: boolean } | null
+      const extrasOk = !data.manifest.extras || !!extras?.ready
+      const animalsOk = [...animalProbes.values()].every(p => p().model)
+      if ((stage2.current && extrasOk && animalsOk && renderGate.open) || performance.now() - g.since > 20000) { g.phase = 'final'; g.frames = 0; g.calm = 0 }
+      return
+    }
+    if (g.phase === 'final') {
+      g.frames++
+      g.calm = dt < 0.05 ? g.calm + 1 : 0
+      if (g.calm >= 6 || g.frames > 300) { g.phase = 'done'; useGame.setState({ loadProgress: 1 }); useGame.getState().setStatus('ready') }
     }
   })
 
