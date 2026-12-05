@@ -246,8 +246,7 @@ def process(sp, picks=None):
 
 
 def pack(sp, out=None, color_q=80, normal_q=85):
-    """glTF-Transform 4.5.1: normal map to NORMAL_PX, colour 1024, both WebP, meshopt geometry; then
-    tools/ktx2.mjs turns both maps into KTX2 (ETC1S), which stays compressed in GPU memory."""
+    """glTF-Transform 4.5.1: normal map to NORMAL_PX, colour 1024, both WebP, meshopt geometry."""
     raw = os.path.join(WORK, sp, f'{sp}_web_raw.glb')
     out = out or os.path.join(OUT, f'{sp}.glb')
     tmp1, tmp2 = raw.replace('_web_raw', '_t1'), raw.replace('_web_raw', '_t2')
@@ -258,7 +257,6 @@ def pack(sp, out=None, color_q=80, normal_q=85):
         cli + ['webp', tmp2, tmp1, '--slots', 'baseColorTexture', '--quality', str(color_q)],
         cli + ['webp', tmp1, tmp2, '--slots', 'normalTexture', '--quality', str(normal_q)],
         cli + ['meshopt', tmp2, out],
-        ['node', 'tools/ktx2.mjs', out],
     ]
     log = []
     for cmd in steps:
@@ -267,7 +265,7 @@ def pack(sp, out=None, color_q=80, normal_q=85):
             if r.returncode == 0:
                 break
         msg = (r.stderr or r.stdout or b'').decode('utf-8', 'replace')
-        log.append((cmd[3] if len(cmd) > 3 else cmd[1], r.returncode, msg[-300:]))
+        log.append((cmd[3], r.returncode, msg[-300:]))
         if r.returncode:
             break
     for t in (tmp1, tmp2):

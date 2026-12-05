@@ -6,7 +6,7 @@ import { basisTranscoder } from './tools/vite-basis.mjs'
 export default defineConfig({
   // Relative URLs everywhere: the delivery zip must run from any folder (no '/'-rooted paths).
   base: './',
-  // basisTranscoder: dist/basis/ for the KTX2 textures (tools/ktx2.mjs, src/scene/runtime.ts).
+  // basisTranscoder: <outDir>/basis/ when the build has KTX2 models (the HD build; src/scene/runtime.ts).
   plugins: [react(), tailwindcss(), basisTranscoder()],
   build: {
     chunkSizeWarningLimit: 1400,

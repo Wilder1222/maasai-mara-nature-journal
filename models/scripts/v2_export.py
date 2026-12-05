@@ -17,7 +17,7 @@ Copies share the source mesh data, so nothing in the Board scene is moved; the c
 scene 'Export' and are removed after each file. A copy needs its source's exact name (Blender would add .001,
 which three.js turns into a different name), so the source is renamed '<name>~src' for as long as the copy
 exists and gets its name back in _clear(). glTF-Transform 4.5.1 then turns textures into WebP (colour and
-normal sizes per file) and compresses the geometry with meshopt; tools/ktx2.mjs last turns the maps into KTX2.
+normal sizes per file) and compresses the geometry with meshopt.
 """
 import json
 import os
@@ -142,15 +142,13 @@ def pack(raw, out, tex):
         cli + ['webp', t2, t1, '--slots', '{baseColorTexture,emissiveTexture}', '--quality', str(q)],
         cli + ['webp', t1, t2, '--slots', 'normalTexture', '--quality', '85'],
         cli + ['meshopt', t2, out],
-        # KTX2 (ETC1S) for every map but the 2048 px plate tops and the wall strata (see the tool's header).
-        ['node', 'tools/ktx2.mjs', out],
     ]
     errs = []
     os.makedirs(os.path.dirname(out), exist_ok=True)
     for cmd in steps:
         code, msg = _run(cmd)
         if code:
-            errs.append((cmd[3] if len(cmd) > 3 else cmd[1], msg))
+            errs.append((cmd[3], msg))
             break
     for t in (t1, t2):
         if os.path.exists(t):

@@ -1,6 +1,12 @@
-// KTX2 textures for the web models (target M6 "meshopt + WebP/KTX2"; leftover 3 of docs/1204-v2交付总结.md).
+// The KTX2 version's models (video-memory saver; docs/1204-v2交付总结.md 5.10). Three versions of the app share the
+// code: the WebP delivery (public/models, `npm run build` -> dist/), this KTX2 version (ktx2/models over it,
+// vite.ktx2.config.ts -> dist-ktx2/) and the HD originals (hd/models, vite.hd.config.ts -> dist-hd/).
 //
-//   node tools/ktx2.mjs [options] [files...]      (default: every .glb under public/models)
+//   npm run ktx2:models                           (= node tools/ktx2.mjs: every .glb under public/models ->
+//                                                  ktx2/models, 6 processes, about 1.5 minutes)
+//   node tools/ktx2.mjs [options] [files...]
+//
+// Run it again after the web models change (the KTX2 copies are made from public/models, never edited by hand).
 //
 // WebP stays compressed only on the network: the GPU gets it as plain RGBA, 4 bytes a texel plus a third for the
 // mipmaps. Basis Universal (KTX2, glTF KHR_texture_basisu) stays compressed in GPU memory too: the page transcodes
@@ -23,24 +29,30 @@
 // q255 825 KB 34.9 dB (WebP 449 KB); normal 1024 ETC1S q128 169 KB 33.4 dB (WebP 169 KB), UASTC rdo 4 780 KB.
 //   --skip=RE        image names to leave as WebP, default ^wall_strata$ (the strata of the plate walls: 29 KB as
 //                    WebP, 85 KB as ETC1S, the same image in 8 plates; the app shares one copy of it on the GPU)
-//   --out=DIR        write the converted files under DIR (same relative paths) instead of in place
+//   --out=DIR        where the converted files go (same paths as under public/models), default ktx2/models.
+//                    Files with nothing to convert (scatter.glb) are not written: the build takes them from public/.
+//   --in-place       overwrite the input files instead
+//   --jobs=N         processes to split the files over, default 6 (the encoder is single-threaded)
 //   --dry            report only
-// Images already in KTX2 are left alone, so a second run does nothing. To re-encode from the WebP originals,
-// restore them from git first (git checkout <commit> -- public/models).
+// Images already in KTX2 are left alone.
 import fs from 'node:fs'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
 import sharp from 'sharp'
 import { encodeToKTX2 } from 'ktx2-encoder'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const MODELS = path.join(ROOT, 'public', 'models')
-const opt = { color: 128, color2k: 'webp', level: 2, normal: 'etc1s', nq: 128, rdo: 4, skip: '^wall_strata$', out: null, dry: false }
+const opt = { color: 128, color2k: 'webp', level: 2, normal: 'etc1s', nq: 128, rdo: 4, skip: '^wall_strata$', out: path.join(ROOT, 'ktx2', 'models'), inPlace: false, jobs: 6, dry: false }
 const files = []
+const passOn = []
 for (const a of process.argv.slice(2)) {
-  const m = /^--(\w+)(?:=(.*))?$/.exec(a)
+  const m = /^--([\w-]+)(?:=(.*))?$/.exec(a)
   if (!m) { files.push(path.resolve(a)); continue }
   const [, k, v] = m
+  if (k !== 'jobs') passOn.push(a)
   if (k === 'dry') opt.dry = true
+  else if (k === 'in-place') opt.inPlace = true
   else if (k === 'normal' || k === 'out' || k === 'skip') opt[k] = v
   else if (k === 'color2k') opt[k] = v === 'webp' ? v : Number(v)
   else if (k in opt) opt[k] = Number(v)
@@ -167,7 +179,7 @@ async function convert(file) {
   json.buffers[0].byteLength = newBin.length
   const out = writeGlb(json, newBin)
   if (!opt.dry) {
-    const dst = opt.out ? path.join(path.resolve(opt.out), path.relative(MODELS, file)) : file
+    const dst = opt.inPlace ? file : path.join(path.resolve(opt.out), path.relative(MODELS, file))
     fs.mkdirSync(path.dirname(dst), { recursive: true })
     fs.writeFileSync(dst, out)
   }
@@ -175,11 +187,32 @@ async function convert(file) {
 }
 
 let before = 0, after = 0
-for (const f of files) {
-  const r = await convert(f)
-  before += r.before; after += r.after
-  const rel = path.relative(MODELS, f).replace(/\\/g, '/')
-  console.log(`${rel}: ${(r.before / 1024).toFixed(0)} -> ${(r.after / 1024).toFixed(0)} KB`)
-  for (const x of r.report) console.log(`  ${x.kind.padEnd(6)} ${x.px.padEnd(9)} ${String(x.webpKB).padStart(5)} -> ${String(x.ktx2KB).padStart(5)} KB  ${x.s}s  ${x.image}`)
+const jobs = Math.max(1, Math.min(opt.jobs, files.length))
+if (jobs > 1) {
+  // Largest files first, dealt round-robin, so the processes finish at about the same time.
+  const sorted = [...files].sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)
+  const groups = Array.from({ length: jobs }, (_, k) => sorted.filter((_, i) => i % jobs === k))
+  await Promise.all(groups.map(g => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [import.meta.filename, ...passOn, '--jobs=1', ...g], { stdio: ['ignore', 'pipe', 'inherit'] })
+    let text = ''
+    child.stdout.on('data', d => { text += d })
+    child.on('close', code => {
+      for (const line of text.split(/\r?\n/)) {
+        const s = /^#sum (\d+) (\d+)$/.exec(line)
+        if (s) { before += +s[1]; after += +s[2] } else if (line && !line.startsWith('total:')) console.log(line)
+      }
+      code ? reject(new Error(`ktx2 child exited with ${code}`)) : resolve()
+    })
+  })))
+} else {
+  for (const f of files) {
+    const r = await convert(f)
+    before += r.before; after += r.after
+    const rel = path.relative(MODELS, f).replace(/\\/g, '/')
+    console.log(`${rel}: ${(r.before / 1024).toFixed(0)} -> ${(r.after / 1024).toFixed(0)} KB`)
+    for (const x of r.report) console.log(`  ${x.kind.padEnd(6)} ${x.px.padEnd(9)} ${String(x.webpKB).padStart(5)} -> ${String(x.ktx2KB).padStart(5)} KB  ${x.s}s  ${x.image}`)
+  }
+  // For the parent process (it starts its children with --jobs=1).
+  if (process.argv.includes('--jobs=1')) console.log(`#sum ${before} ${after}`)
 }
 console.log(`total: ${(before / 1048576).toFixed(2)} -> ${(after / 1048576).toFixed(2)} MB (${files.length} files)`)

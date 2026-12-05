@@ -7,9 +7,9 @@ import { asset } from '../asset'
 
 /**
  * KTX2 (Basis Universal) textures, transcoded in a worker to the GPU's own block format (BC7 on desktop, ASTC or
- * ETC2 on phones), so they stay compressed in GPU memory (tools/ktx2.mjs). The transcoder (basis/, copied from
- * three by vite.config.ts) is only fetched with the first KTX2 file. detectSupport() runs in App.tsx once the
- * renderer is up, before any model loads.
+ * ETC2 on phones). The web models are WebP (12-05: KTX2 was measured and not taken, see the summary doc 5.10);
+ * the HD build's models (vite.hd.config.ts) are KTX2. The transcoder (basis/, tools/vite-basis.mjs) is only
+ * fetched with the first KTX2 file. detectSupport() runs in App.tsx once the renderer is up.
  */
 export const ktx2Loader = new KTX2Loader().setTranscoderPath(asset('basis/')).setWorkerLimit(2)
 

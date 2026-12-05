@@ -28,7 +28,7 @@ function Shell({ children, onClose, fit = false, closeLabel = '关闭' }: { chil
   // bottom-[116px]: above the bottom dock's zoom buttons (90 px high, 16 px from the edge); at 76 px the card's
   // lower right corner sat on top of them.
   return <section className={`card rise absolute left-4 bottom-[116px] pointer-events-auto ${fit
-    ? 'w-[min(460px,calc(100vw-2rem))] overflow-hidden'
+    ? 'w-[min(360px,calc(100vw-2rem))] overflow-hidden'
     : 'w-[min(400px,calc(100vw-2rem))] max-h-[calc(100vh-250px)] overflow-y-auto scroll-thin'}`}>
     <button className="icon-btn absolute right-2 top-2 z-10 !w-8 !h-8" onClick={onClose} aria-label={closeLabel} title={closeLabel}><X size={16} /></button>
     {children}
@@ -167,14 +167,17 @@ function EcoCard({ topic, name }: { topic: EcoTopic; name?: string }) {
 }
 
 /**
- * The reserve introduction, the card the app starts with. Laid out to fit without a scrollbar (about 500 px high
- * on a 900 px screen): a banner that shrinks with the screen height, the facts in two columns, one paragraph.
+ * The reserve introduction, the card the app starts with. 360 px wide (the 460 px first try covered too much of
+ * the board), laid out to fit without a scrollbar (about 550 px high on a 900 px screen, 525 px on 768): a banner
+ * that shrinks with the screen height, the facts in two columns, one paragraph.
  * Closed with the X; the brand card at the top left (TopBar) opens and closes it again.
  */
 function ReserveCard() {
   const travelTo = useGame(s => s.travelTo)
   return <div className="p-4">
-    <img src={asset('art/overview.webp')} alt="" className="w-full h-[clamp(84px,17vh,160px)] object-cover rounded-xl" />
+    {/* The banner takes what the screen height leaves (the rest of the card is about 395 px; it sits 116 px above
+        the bottom, the brand card ends 82 px from the top): 150 px from 760 px screens up, 110 px on 720. */}
+    <img src={asset('art/overview.webp')} alt="" className="w-full h-[clamp(72px,calc(100vh-610px),150px)] object-cover rounded-xl" />
     <h2 className="mt-2.5 text-[18px] font-bold leading-tight">{RESERVE.name}</h2>
     <div className="font-latin italic text-[12.5px] text-ink-soft">{RESERVE.english}</div>
     <dl className="mt-2 grid grid-cols-2 gap-1.5">
