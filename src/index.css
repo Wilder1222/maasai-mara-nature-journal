@@ -32,6 +32,11 @@ body {
   box-shadow: 0 10px 30px -14px rgb(60 40 20 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.6);
   border-radius: 18px;
 }
+/* A card that is a button itself (the brand card opens and closes the reserve introduction). */
+.card-btn { cursor: pointer; transition: background-color .15s, transform .15s; }
+.card-btn:hover { background: var(--color-paper); }
+.card-btn:active { transform: scale(.98); }
+.card-btn:focus-visible { outline: 2px solid var(--color-clay); outline-offset: 2px; }
 .perforated { border-top: 2px dashed color-mix(in srgb, var(--color-clay) 45%, transparent); }
 .chip {
   display: inline-flex; align-items: center; gap: 6px;

@@ -20,9 +20,17 @@ const ECO: Record<EcoTopic, { title: string; text: string; fix: string; Icon: ty
   offroad: { title: '请留在道路上', text: '游猎车开出道路，会压坏刚发芽的幼草和地上的鸟巢。看动物时，车要待在路上。', fix: '我知道了', Icon: RouteIcon, FixIcon: Hand },
 }
 
-function Shell({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return <section className="card rise absolute left-4 bottom-[76px] w-[min(400px,calc(100vw-2rem))] max-h-[calc(100vh-250px)] overflow-y-auto scroll-thin pointer-events-auto">
-    <button className="icon-btn absolute right-2 top-2 z-10 !w-8 !h-8" onClick={onClose} aria-label="关闭"><X size={16} /></button>
+/**
+ * The card frame. `fit`: the content is laid out to fit the screen (the reserve introduction), so the frame
+ * neither caps its height nor scrolls; other cards scroll inside a capped height.
+ */
+function Shell({ children, onClose, fit = false, closeLabel = '关闭' }: { children: React.ReactNode; onClose: () => void; fit?: boolean; closeLabel?: string }) {
+  // bottom-[116px]: above the bottom dock's zoom buttons (90 px high, 16 px from the edge); at 76 px the card's
+  // lower right corner sat on top of them.
+  return <section className={`card rise absolute left-4 bottom-[116px] pointer-events-auto ${fit
+    ? 'w-[min(460px,calc(100vw-2rem))] overflow-hidden'
+    : 'w-[min(400px,calc(100vw-2rem))] max-h-[calc(100vh-250px)] overflow-y-auto scroll-thin'}`}>
+    <button className="icon-btn absolute right-2 top-2 z-10 !w-8 !h-8" onClick={onClose} aria-label={closeLabel} title={closeLabel}><X size={16} /></button>
     {children}
   </section>
 }
@@ -158,20 +166,25 @@ function EcoCard({ topic, name }: { topic: EcoTopic; name?: string }) {
   </div>
 }
 
+/**
+ * The reserve introduction, the card the app starts with. Laid out to fit without a scrollbar (about 500 px high
+ * on a 900 px screen): a banner that shrinks with the screen height, the facts in two columns, one paragraph.
+ * Closed with the X; the brand card at the top left (TopBar) opens and closes it again.
+ */
 function ReserveCard() {
   const travelTo = useGame(s => s.travelTo)
-  return <div className="p-5">
-    <img src={asset('art/overview.webp')} alt="" className="w-full aspect-[16/9] object-cover rounded-xl" />
-    <h2 className="mt-3 text-[19px] font-bold">{RESERVE.name}</h2>
-    <div className="font-latin italic text-[13px] text-ink-soft">{RESERVE.english}</div>
-    <dl className="mt-3 grid grid-cols-2 gap-2">
-      {RESERVE.facts.map(f => <div key={f.label} className="rounded-xl bg-ivory/80 px-3 py-2">
-        <dt className="text-[11px] text-ink-soft">{f.label}</dt><dd className="text-[13px] font-semibold">{f.value}</dd>
-      </div>)}
+  return <div className="p-4">
+    <img src={asset('art/overview.webp')} alt="" className="w-full h-[clamp(84px,17vh,160px)] object-cover rounded-xl" />
+    <h2 className="mt-2.5 text-[18px] font-bold leading-tight">{RESERVE.name}</h2>
+    <div className="font-latin italic text-[12.5px] text-ink-soft">{RESERVE.english}</div>
+    <dl className="mt-2 grid grid-cols-2 gap-1.5">
+      {RESERVE.facts.map(f => <Fact key={f.label} label={f.label} value={f.value} />)}
     </dl>
-    <p className="perforated mt-3 pt-3 text-[13px] leading-relaxed">{RESERVE.meaning}{RESERVE.migration}</p>
-    <Refs refs={RESERVE.refs} />
-    <button className="btn mt-4" onClick={() => { sfx.unlock(); travelTo('hippo') }}>坐上吉普车，开始巡游</button>
+    <p className="perforated mt-2.5 pt-2.5 text-[12.5px] leading-relaxed">{RESERVE.meaning}{RESERVE.migration}</p>
+    <div className="mt-2.5 flex items-end justify-between gap-3">
+      <Refs refs={RESERVE.refs} />
+      <button className="btn shrink-0 !px-4 !py-2.5 !text-[13.5px]" onClick={() => { sfx.unlock(); travelTo('hippo') }}>坐上吉普车，开始巡游</button>
+    </div>
   </div>
 }
 
@@ -180,7 +193,8 @@ export function InfoCard() {
   const open = useGame(s => s.openCard)
   if (!card) return null
   const close = () => open(null)
-  return <Shell onClose={close}>
+  const reserve = card.type === 'reserve'
+  return <Shell onClose={close} fit={reserve} closeLabel={reserve ? '收起（点左上角「马拉自然志」再打开）' : '关闭'}>
     {card.type === 'species' && <SpeciesCard id={card.id} />}
     {card.type === 'tile' && <TileCard id={card.id} />}
     {card.type === 'eco' && <EcoCard topic={card.topic} name={card.name} />}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, Camera, Car, CloudRain, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sparkles, Sun, Sunrise, Sunset, Volume2, VolumeX, Wind } from 'lucide-react'
+import { BookOpen, Camera, Car, ChevronDown, CloudRain, CloudSun, HelpCircle, Leaf, Minus, Moon, Orbit, Plus, Sparkles, Sun, Sunrise, Sunset, Volume2, VolumeX, Wind } from 'lucide-react'
 import { useGame, type Period, type View, type Weather } from '../store/game'
 import { TILE_BY_ID } from '../data/tiles'
 import { sfx } from '../audio/sound'
@@ -102,14 +102,20 @@ export function TopBar() {
   const setModal = useGame(s => s.setModal)
   const stamps = useGame(s => s.stamps)
   const count = Object.keys(stamps).length
+  // The brand card opens and closes the reserve introduction (the card the app starts with).
+  const reserveOpen = useGame(s => s.card?.type === 'reserve')
+  const openCard = useGame(s => s.openCard)
+  const toggleReserve = () => { sfx.click(); openCard(reserveOpen ? null : { type: 'reserve' }) }
   return <header className="absolute inset-x-0 top-0 p-4 flex items-start justify-between gap-4 pointer-events-none">
-    <div className="card pl-3 pr-5 py-2.5 flex items-center gap-3 pointer-events-auto">
+    <button className="card card-btn pl-3 pr-4 py-2.5 flex items-center gap-3 pointer-events-auto text-left"
+      onClick={toggleReserve} aria-expanded={reserveOpen} title={reserveOpen ? '收起保护区介绍' : '打开保护区介绍'}>
       <img src={asset('mara.svg')} alt="" className="w-10 h-10 rounded-xl" />
       <div>
         <div className="text-[17px] font-bold tracking-wide">马拉自然志</div>
         <div className="text-[12px] text-ink-soft tracking-wider">马赛马拉 3D 非洲动物世界</div>
       </div>
-    </div>
+      <ChevronDown size={16} className={`text-ink-soft transition-transform ${reserveOpen ? 'rotate-180' : ''}`} aria-hidden />
+    </button>
     <EcoMeter />
     <div className="flex flex-col items-end gap-2 pointer-events-auto">
       <WeatherCard />
