@@ -32,10 +32,11 @@ const shim = files => `// tools/file-dist.mjs: serves the app's fetch() of model
 (() => {
   const FILES = ${JSON.stringify(files)}
   const root = new URL('../', document.currentScript.src).href
-  const data = Object.create(null), wait = Object.create(null)
-  window.__maraFile = (key, b64) => { data[key] = b64; const w = wait[key]; delete wait[key]; if (w) w.forEach(f => f[0]()) }
+  // Every fetch() waiting for a file gets the base64 text itself; nothing is kept after that, so a file the app
+  // asks for twice at once (two loaders sharing a model) is read once and a later fetch loads the script again.
+  const wait = Object.create(null)
+  window.__maraFile = (key, b64) => { const w = wait[key]; delete wait[key]; if (w) w.forEach(f => f[0](b64)) }
   const load = key => new Promise((resolve, reject) => {
-    if (key in data) return resolve()
     if (wait[key]) { wait[key].push([resolve, reject]); return }
     wait[key] = [[resolve, reject]]
     const s = document.createElement('script')
@@ -61,10 +62,7 @@ const shim = files => `// tools/file-dist.mjs: serves the app's fetch() of model
     } catch (e) { /* not a URL we serve */ }
     const f = key && FILES[key]
     if (!f) return realFetch(input, init)
-    await load(key)
-    const bytes = decode(data[key])
-    // Freed once read: the HD models are hundreds of MB. A second fetch loads the script again.
-    delete data[key]
+    const bytes = decode(await load(key))
     return new Response(bytes, { status: 200, headers: { 'Content-Type': f[0], 'Content-Length': String(bytes.length) } })
   }
 })()
@@ -74,7 +72,14 @@ export async function convert(dist) {
   dist = path.resolve(dist)
   const htmlFile = path.join(dist, 'index.html')
   let html = fs.readFileSync(htmlFile, 'utf8')
-  if (html.includes('file-shim.js')) { console.log(`${dist}: already converted`); return }
+  if (html.includes('file-shim.js')) {
+    // Already converted: only bring assets/file-shim.js up to date (its file list is kept).
+    const shimFile = path.join(dist, 'assets', 'file-shim.js')
+    const files = JSON.parse(/const FILES = (\{.*\})\n/.exec(fs.readFileSync(shimFile, 'utf8'))[1])
+    fs.writeFileSync(shimFile, shim(files))
+    console.log(`${dist}: already converted; file-shim.js refreshed`)
+    return
+  }
   const entry = /<script type="module"[^>]*src="\.\/(assets\/[^"]+\.js)"[^>]*><\/script>/.exec(html)
   if (!entry) throw new Error(`${dist}: no module entry script in index.html`)
   const before = walk(dist).reduce((a, f) => a + fs.statSync(f).size, 0)
