@@ -9,7 +9,7 @@
 // The delivery build goes to release/.build/<version> (vite --outDir), so dist/, dist-ktx2/ and dist-hd/ are not
 // touched. Needs: a clean HEAD (the code package is HEAD, not the working tree), ktx2/models (made here if missing),
 // hd/models for the HD version (models/scripts/v2_hd.py + tools/hd-pack.mjs; skipped with a note when missing),
-// and Windows' tar.exe (bsdtar) to write the zips.
+// and 7-Zip (7z.exe, or SEVENZIP=<path>) to write the zips.
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -48,11 +48,11 @@ const run = (cmd, args, opts = {}) => {
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])
 const sizeOf = d => walk(d).reduce((a, f) => a + fs.statSync(f).size, 0)
 const mb = b => b / 1048576
-const zip = (dir, file) => {
-  fs.rmSync(file, { force: true })
-  // bsdtar picks the zip format from the .zip name (-a); entries without a leading ./
-  execFileSync('tar', ['-a', '-c', '-f', file, '-C', dir, ...fs.readdirSync(dir)], { stdio: 'inherit' })
-}
+// 7-Zip writes UTF-8 entry names (the docs have Chinese names; Windows tar.exe garbles or rejects them).
+const SEVEN = [process.env.SEVENZIP, 'C:/Program Files/7-Zip/7z.exe', 'C:/Program Files (x86)/7-Zip/7z.exe'].find(p => p && fs.existsSync(p)) ?? '7z'
+/** Adds everything under `dir` to `file` (zip, deflate level 5); entries already in the zip are replaced. */
+const zipAdd = (dir, file) => execFileSync(SEVEN, ['a', '-tzip', '-mx=5', '-mcu=on', '-bso0', '-bsp0', file, '.\\*'], { cwd: dir, stdio: 'inherit' })
+const zip = (dir, file) => { fs.rmSync(file, { force: true }); zipAdd(dir, file) }
 
 const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: ROOT }).toString().trim()
 if (dirty) console.warn('note: tracked files have uncommitted changes; the code packages are HEAD without them:\n' + dirty)
@@ -60,7 +60,6 @@ const head = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT }
 fs.mkdirSync(STAGE, { recursive: true })
 run('npx', ['tsc', '--noEmit', '-p', '.'])
 
-const rows = []
 for (const [key, v] of list) {
   const dir = path.join(OUT, `${v.n}-${key}`)
   if (v.models && !fs.existsSync(path.join(ROOT, v.models))) {
@@ -70,14 +69,13 @@ for (const [key, v] of list) {
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
 
-  // Code: HEAD, this version's models over public/models, a note on what this package is.
+  // Code: HEAD as git archives it (UTF-8 names), then this version's models over public/models and a note on what
+  // this package is, added from a small stage folder (7-Zip replaces the WebP entries of the same path).
+  const srcZip = path.join(dir, 'src.zip')
+  execFileSync('git', ['archive', '--format=zip', '-o', srcZip, 'HEAD'], { cwd: ROOT })
   const src = path.join(STAGE, `${key}-src`)
   fs.rmSync(src, { recursive: true, force: true })
   fs.mkdirSync(src, { recursive: true })
-  const tarFile = path.join(STAGE, `${key}-src.tar`)
-  execFileSync('git', ['archive', '--format=tar', '-o', tarFile, 'HEAD'], { cwd: ROOT })
-  execFileSync('tar', ['-x', '-f', tarFile, '-C', src])
-  fs.rmSync(tarFile)
   if (v.models) fs.cpSync(path.join(ROOT, v.models), path.join(src, 'public', 'models'), { recursive: true, force: true })
   fs.writeFileSync(path.join(src, 'VERSION.md'), [
     `# ${v.name}（提交 ${head}）`, '', v.note, '',
@@ -85,7 +83,7 @@ for (const [key, v] of list) {
     '', '```', 'npm install', 'npm run build      # -> dist/，就是这个版本', 'npm run dev        # 本地预览，http://127.0.0.1:5173', '```', '',
     '三个版本的说明见 `docs/1204-v2交付总结.md` 5.10 节。', '',
   ].join('\n'))
-  zip(src, path.join(dir, 'src.zip'))
+  zipAdd(src, srcZip)
 
   // Delivery build of this version, into the stage folder (vite --outDir).
   const build = path.join(STAGE, key)
@@ -95,11 +93,17 @@ for (const [key, v] of list) {
   zip(build, distZip)
   const z = fs.statSync(distZip).size
   const ok = mb(z) <= RULES.zipMB && mb(raw) <= RULES.rawMB && files <= RULES.files
-  rows.push({ key, ...v, files, raw, zip: z, src: fs.statSync(path.join(dir, 'src.zip')).size, ok, models: mb(sizeOf(path.join(build, 'models'))) })
+  const info = { key, ...v, head, files, raw, zip: z, src: fs.statSync(srcZip).size, ok, models: mb(sizeOf(path.join(build, 'models'))) }
+  fs.writeFileSync(path.join(dir, 'info.json'), JSON.stringify(info, null, 1))
   fs.rmSync(src, { recursive: true, force: true })
-  console.log(`${key}: dist ${mb(raw).toFixed(2)} MB, ${files} files, dist.zip ${mb(z).toFixed(2)} MB, src.zip ${mb(rows.at(-1).src).toFixed(1)} MB`)
+  fs.rmSync(build, { recursive: true, force: true })
+  console.log(`${key}: dist ${mb(raw).toFixed(2)} MB, ${files} files, dist.zip ${mb(z).toFixed(2)} MB, src.zip ${mb(info.src).toFixed(1)} MB`)
 }
 fs.rmSync(STAGE, { recursive: true, force: true })
+
+// The README lists every version packaged so far (each folder keeps its info.json), not only this run's.
+const rows = Object.keys(VERSIONS).map(k => path.join(OUT, `${VERSIONS[k].n}-${k}`, 'info.json')).filter(f => fs.existsSync(f)).map(f => JSON.parse(fs.readFileSync(f, 'utf8')))
+const heads = [...new Set(rows.map(r => r.head))]
 
 const table = [
   '| 版本 | 目录 | 项目代码 src.zip | 交付包 dist.zip | 解压后 | 文件数 | 其中模型 | 符合提交规则（zip ≤ 20 MB、解压 ≤ 50 MB、≤ 300 个文件） |',
@@ -107,7 +111,7 @@ const table = [
   ...rows.map(r => `| ${r.name} | \`${r.n}-${r.key}/\` | ${mb(r.src).toFixed(1)} MB | ${mb(r.zip).toFixed(2)} MB | ${mb(r.raw).toFixed(2)} MB | ${r.files} | ${r.models.toFixed(2)} MB | ${r.ok ? '✅' : '❌（不用于提交）'} |`),
 ]
 fs.writeFileSync(path.join(OUT, 'README.md'), [
-  `# 马赛马拉 3D 非洲动物世界 v2.0 · 三个版本（提交 ${head}）`, '',
+  `# 马赛马拉 3D 非洲动物世界 v2.0 · 三个版本（提交 ${heads.join(' / ')}）`, '',
   '每个版本一个文件夹：`src.zip` 是项目代码（解压后 `npm install && npm run build`），`dist.zip` 是打好的静态网页。', '',
   ...table, '',
   ...rows.map(r => `- **${r.name}**：${r.note}`), '',
