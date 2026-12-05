@@ -111,8 +111,8 @@ export function TopBar() {
       onClick={toggleReserve} aria-expanded={reserveOpen} title={reserveOpen ? '收起保护区介绍' : '打开保护区介绍'}>
       <img src={asset('mara.svg')} alt="" className="w-10 h-10 rounded-xl" />
       <div>
-        <div className="text-[17px] font-bold tracking-wide">马拉自然志</div>
-        <div className="text-[12px] text-ink-soft tracking-wider">马赛马拉 3D 非洲动物世界</div>
+        <div className="text-[17px] font-bold tracking-wide">马赛马拉自然志</div>
+        <div className="text-[12px] text-ink-soft tracking-wider">3D 实时互动科普沙盘</div>
       </div>
       <ChevronDown size={16} className={`text-ink-soft transition-transform ${reserveOpen ? 'rotate-180' : ''}`} aria-hidden />
     </button>

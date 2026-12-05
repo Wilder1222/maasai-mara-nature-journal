@@ -111,7 +111,7 @@ const table = [
   ...rows.map(r => `| ${r.name} | \`${r.n}-${r.key}/\` | ${mb(r.src).toFixed(1)} MB | ${mb(r.zip).toFixed(2)} MB | ${mb(r.raw).toFixed(2)} MB | ${r.files} | ${r.models.toFixed(2)} MB | ${r.ok ? '✅' : '❌（不用于提交）'} |`),
 ]
 fs.writeFileSync(path.join(OUT, 'README.md'), [
-  `# 马赛马拉 3D 非洲动物世界 v2.0 · 三个版本（提交 ${heads.join(' / ')}）`, '',
+  `# 马赛马拉自然志 v2.0 · 三个版本（提交 ${heads.join(' / ')}）`, '',
   '每个版本一个文件夹：`src.zip` 是项目代码（解压后 `npm install && npm run build`），`dist.zip` 是打好的静态网页。', '',
   ...table, '',
   ...rows.map(r => `- **${r.name}**：${r.note}`), '',

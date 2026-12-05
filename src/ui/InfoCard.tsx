@@ -197,7 +197,7 @@ export function InfoCard() {
   if (!card) return null
   const close = () => open(null)
   const reserve = card.type === 'reserve'
-  return <Shell onClose={close} fit={reserve} closeLabel={reserve ? '收起（点左上角「马拉自然志」再打开）' : '关闭'}>
+  return <Shell onClose={close} fit={reserve} closeLabel={reserve ? '收起（点左上角「马赛马拉自然志」再打开）' : '关闭'}>
     {card.type === 'species' && <SpeciesCard id={card.id} />}
     {card.type === 'tile' && <TileCard id={card.id} />}
     {card.type === 'eco' && <EcoCard topic={card.topic} name={card.name} />}
