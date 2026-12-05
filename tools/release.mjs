@@ -7,12 +7,13 @@
 // The code package is `git archive HEAD` with that version's models in public/models (ktx2/models or hd/models
 // copied over the WebP files), so `npm install && npm run build` inside it builds that version directly.
 // The delivery build goes to release/.build/<version> (vite --outDir), so dist/, dist-ktx2/ and dist-hd/ are not
-// touched. Needs: a clean HEAD (the code package is HEAD, not the working tree), ktx2/models (made here if missing),
+// touched; tools/file-dist.mjs then makes it open by double-clicking index.html. Needs: a clean HEAD (the code package is HEAD, not the working tree), ktx2/models (made here if missing),
 // hd/models for the HD version (models/scripts/v2_hd.py + tools/hd-pack.mjs; skipped with a note when missing),
 // and 7-Zip (7z.exe, or SEVENZIP=<path>) to write the zips.
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { convert } from './file-dist.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const OUT = path.join(ROOT, 'release')
@@ -88,6 +89,8 @@ for (const [key, v] of list) {
   // Delivery build of this version, into the stage folder (vite --outDir).
   const build = path.join(STAGE, key)
   run('npx', ['vite', 'build', '--config', v.config, '--outDir', build, '--emptyOutDir'])
+  // Double-click index.html opens it (file://, no server): classic scripts, models as script files.
+  await convert(build)
   const files = walk(build).length, raw = sizeOf(build)
   const distZip = path.join(dir, 'dist.zip')
   zip(build, distZip)
@@ -115,8 +118,7 @@ fs.writeFileSync(path.join(OUT, 'README.md'), [
   '每个版本一个文件夹：`src.zip` 是项目代码（解压后 `npm install && npm run build`），`dist.zip` 是打好的静态网页。', '',
   ...table, '',
   ...rows.map(r => `- **${r.name}**：${r.note}`), '',
-  '打开 `dist.zip`：解压后用任意静态服务器打开 `index.html`（浏览器不允许从 `file://` 读模型），例如', '',
-  '```', 'python -m http.server 8080 --bind 127.0.0.1 --directory <解压目录>', '```', '',
+  '打开 `dist.zip`：解压后双击 `index.html` 就行，不用服务器（Chrome / Edge；`tools/file-dist.mjs` 把包改成了从 `file://` 也能打开）。放到网站上也照常能用。', '',
   '重新生成：项目根目录 `npm run release`（`tools/release.mjs`）。', '',
 ].join('\n'))
 console.log(table.join('\n'))
