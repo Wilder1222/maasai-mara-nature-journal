@@ -1,5 +1,6 @@
-// Release packages for the three versions of the app: for each, the project code (src.zip) and the static
-// delivery build (dist.zip), in release/<n>-<version>/ (git-ignored), plus release/README.md.
+// Release packages for the three versions of the app: for each, the project code (src.zip) and, for the WebP and
+// KTX2 versions, the static delivery build (dist.zip; the HD version is code only, run with npm run dev), in
+// release/<n>-<version>/ (git-ignored), plus release/README.md.
 //
 //   npm run release                    all three (webp ktx2 hd)
 //   node tools/release.mjs webp ktx2   only these
@@ -31,8 +32,8 @@ const VERSIONS = {
     note: '和 WebP 版同样的模型，贴图换成 KTX2（Basis ETC1S），在显卡里保持压缩，显存少约 40 %。适合手机和显存小的设备。',
   },
   hd: {
-    n: 3, name: '原始高清建模版', models: 'hd/models', config: 'vite.hd.config.ts',
-    note: 'Hyper3D 原始高模（每个约 50 万面、6144 px 贴图，KTX2 UASTC）。只适合电脑，不能进 20 MB 的提交包。',
+    n: 3, name: '原始高清建模版', models: 'hd/models', config: 'vite.hd.config.ts', dist: false,
+    note: 'Hyper3D 原始高模（每个约 50 万面、6144 px 贴图，KTX2 UASTC）。只适合电脑；只出项目代码，在本机用 `npm run dev` 运行，不出静态网页包。',
   },
 }
 
@@ -81,11 +82,19 @@ for (const [key, v] of list) {
   fs.writeFileSync(path.join(src, 'VERSION.md'), [
     `# ${v.name}（提交 ${head}）`, '', v.note, '',
     v.models ? `\`public/models\` 里已经是这个版本的模型（从 \`${v.models}\` 拷来）。` : '`public/models` 是 WebP 模型。',
-    '', '```', 'npm install', 'npm run build      # -> dist/，就是这个版本', 'npm run dev        # 本地预览，http://127.0.0.1:5173', '```', '',
+    '', '```', 'npm install', ...(v.dist === false ? [] : ['npm run build      # -> dist/，就是这个版本']), 'npm run dev        # 本地运行，http://127.0.0.1:5173', '```', '',
     '三个版本的说明见 `docs/1204-v2交付总结.md` 5.10 节。', '',
   ].join('\n'))
   zipAdd(src, srcZip)
 
+  // The HD version is code only (run with npm run dev): no static package.
+  if (v.dist === false) {
+    const info = { key, ...v, head, src: fs.statSync(srcZip).size, zip: null, ok: null }
+    fs.writeFileSync(path.join(dir, 'info.json'), JSON.stringify(info, null, 1))
+    fs.rmSync(src, { recursive: true, force: true })
+    console.log(`${key}: src.zip ${mb(info.src).toFixed(1)} MB (no dist)`)
+    continue
+  }
   // Delivery build of this version, into the stage folder (vite --outDir).
   const build = path.join(STAGE, key)
   run('npx', ['vite', 'build', '--config', v.config, '--outDir', build, '--emptyOutDir'])
@@ -112,11 +121,13 @@ const heads = [...new Set(rows.map(r => r.head))]
 const table = [
   '| 版本 | 目录 | 项目代码 src.zip | 交付包 dist.zip | 解压后 | 文件数 | 其中模型 | 符合提交规则（zip ≤ 20 MB、解压 ≤ 50 MB、≤ 300 个文件） |',
   '|---|---|---:|---:|---:|---:|---:|---|',
-  ...rows.map(r => `| ${r.name} | \`${r.n}-${r.key}/\` | ${mb(r.src).toFixed(1)} MB | ${mb(r.zip).toFixed(2)} MB | ${mb(r.raw).toFixed(2)} MB | ${r.files} | ${r.models.toFixed(2)} MB | ${r.ok ? '✅' : '❌（不用于提交）'} |`),
+  ...rows.map(r => r.zip === null
+    ? `| ${r.name} | \`${r.n}-${r.key}/\` | ${mb(r.src).toFixed(1)} MB | 不出（只在本机 \`npm run dev\` 运行） | — | — | — | — |`
+    : `| ${r.name} | \`${r.n}-${r.key}/\` | ${mb(r.src).toFixed(1)} MB | ${mb(r.zip).toFixed(2)} MB | ${mb(r.raw).toFixed(2)} MB | ${r.files} | ${r.models.toFixed(2)} MB | ${r.ok ? '✅' : '❌（不用于提交）'} |`),
 ]
 fs.writeFileSync(path.join(OUT, 'README.md'), [
   `# 马赛马拉自然志 v2.0 · 三个版本（提交 ${heads.join(' / ')}）`, '',
-  '每个版本一个文件夹：`src.zip` 是项目代码（解压后 `npm install && npm run build`），`dist.zip` 是打好的静态网页。', '',
+  '每个版本一个文件夹：`src.zip` 是项目代码（解压后 `npm install`，再 `npm run build` 或 `npm run dev`），`dist.zip` 是打好的静态网页（原始高清建模版不出）。', '',
   ...table, '',
   ...rows.map(r => `- **${r.name}**：${r.note}`), '',
   '打开 `dist.zip`：解压后双击 `index.html` 就行，不用服务器（Chrome / Edge；`tools/file-dist.mjs` 把包改成了从 `file://` 也能打开）。放到网站上也照常能用。', '',

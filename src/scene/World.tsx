@@ -439,6 +439,8 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       },
       /** The three.js scene (for the test script's mesh list). */
       scene() { return scene },
+      /** The loading veil's list: each opening model and how much of it is in (0..1). */
+      loads() { return Object.fromEntries(loadMeter.files) },
       /** Render tier now ('high' or 'lite') and whether the app may still change it. */
       quality() { const q = useQuality.getState(); return { quality: q.quality, auto: q.auto } },
       /** Material settings of every mesh whose material name matches. */

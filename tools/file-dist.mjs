@@ -35,15 +35,29 @@ const shim = files => `// tools/file-dist.mjs: serves the app's fetch() of model
   // Every fetch() waiting for a file gets the base64 text itself; nothing is kept after that, so a file the app
   // asks for twice at once (two loaders sharing a model) is read once and a later fetch loads the script again.
   const wait = Object.create(null)
+  // Script files are taken a few at a time, at most BUDGET bytes in flight (always at least one): parsing many
+  // 50-100 MB scripts at once (the HD models) fills the page's heap and stalls it.
+  const BUDGET = 96 * 1048576, MAX = 6
+  const queue = []
+  let active = 0, bytes = 0
+  const pump = () => {
+    while (queue.length && active < MAX && (active === 0 || bytes + FILES[queue[0]][1] <= BUDGET)) {
+      const key = queue.shift(), size = FILES[key][1]
+      active++; bytes += size
+      const s = document.createElement('script')
+      const end = () => { s.remove(); active--; bytes -= size; pump() }
+      s.src = root + 'files/' + key.split('/').map(encodeURIComponent).join('/') + '.js'
+      s.onload = end
+      s.onerror = () => { end(); const w = wait[key] || []; delete wait[key]; w.forEach(f => f[1](new TypeError('Failed to fetch ' + key))) }
+      document.head.appendChild(s)
+    }
+  }
   window.__maraFile = (key, b64) => { const w = wait[key]; delete wait[key]; if (w) w.forEach(f => f[0](b64)) }
   const load = key => new Promise((resolve, reject) => {
     if (wait[key]) { wait[key].push([resolve, reject]); return }
     wait[key] = [[resolve, reject]]
-    const s = document.createElement('script')
-    s.src = root + 'files/' + key.split('/').map(encodeURIComponent).join('/') + '.js'
-    s.onload = () => s.remove()
-    s.onerror = () => { s.remove(); const w = wait[key] || []; delete wait[key]; w.forEach(f => f[1](new TypeError('Failed to fetch ' + key))) }
-    document.head.appendChild(s)
+    queue.push(key)
+    pump()
   })
   const decode = b64 => {
     if (Uint8Array.fromBase64) return Uint8Array.fromBase64(b64)
