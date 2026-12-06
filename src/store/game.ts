@@ -37,7 +37,7 @@ interface GameState {
   status: 'loading' | 'ready' | 'missing' | 'error'
   statusText: string
   /**
-   * Loading veil: share loaded (0..1) of everything the sandbox opens with (models, pictures and clips, sound); the
+   * Loading veil: share loaded (0..1) of everything the sandbox opens with (models, pictures, sound recordings); the
    * veil lifts (status 'ready') once all are in.
    */
   loadProgress: number

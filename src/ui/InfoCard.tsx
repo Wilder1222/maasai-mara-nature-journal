@@ -37,6 +37,21 @@ function Shell({ children, onClose, fit = false, closeLabel = '关闭' }: { chil
   </section>
 }
 
+/**
+ * A field clip, fetched only when its play button is pressed (it is not part of the opening download): the poster
+ * with a spinner until the first frames are in.
+ */
+function Clip({ src, poster }: { src: string; poster: string }) {
+  const [waiting, setWaiting] = useState(true)
+  return <>
+    <video src={src} poster={poster} className="w-full h-full object-cover" autoPlay muted playsInline controls loop preload="auto"
+      onWaiting={() => setWaiting(true)} onPlaying={() => setWaiting(false)} onCanPlay={() => setWaiting(false)} onError={() => setWaiting(false)} />
+    {waiting && <span className="absolute inset-0 grid place-items-center pointer-events-none" role="status" aria-label="短片加载中">
+      <span className="w-10 h-10 rounded-full border-[3px] border-paper/90 border-t-transparent animate-spin drop-shadow" />
+    </span>}
+  </>
+}
+
 function SpeciesCard({ id }: { id: SpeciesId }) {
   const s = SPECIES_BY_ID[id]
   const stamped = useGame(st => !!st.stamps[id])
@@ -48,7 +63,7 @@ function SpeciesCard({ id }: { id: SpeciesId }) {
   return <div>
     <div className="relative aspect-[21/9] rounded-t-[18px] overflow-hidden bg-[#e9dfcf]">
       {play
-        ? <video key={s.video} src={mediaSrc(s.video)} poster={mediaSrc(s.poster)} className="w-full h-full object-cover" autoPlay muted playsInline controls loop />
+        ? <Clip key={s.video} src={s.video} poster={mediaSrc(s.poster)} />
         : <button className="group w-full h-full" onClick={() => { sfx.click(); setPlay(true) }} aria-label={`播放${s.name}实拍短片`}>
           <img src={mediaSrc(s.poster)} alt="" className="w-full h-full object-cover" />
           <span className="absolute inset-0 grid place-items-center bg-ink/10 group-hover:bg-ink/20 transition-colors">

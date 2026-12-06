@@ -15,7 +15,9 @@
     "build:ktx2": "tsc --noEmit && vite build --config vite.ktx2.config.ts",
     "preview:ktx2": "vite preview --config vite.ktx2.config.ts",
     "release": "node tools/release.mjs",
-    "pack:xiaomi": "node tools/xiaomi-pack.mjs"
+    "pack:xiaomi": "node tools/xiaomi-pack.mjs",
+    "test": "node tools/test/run.mjs",
+    "test:quick": "node tools/test/run.mjs --quick"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",
@@ -34,6 +36,7 @@
     "@types/three": "^0.181.0",
     "@vitejs/plugin-react": "^4.5.0",
     "ktx2-encoder": "^0.6.0",
+    "playwright-core": "^1.65.2",
     "sharp": "^0.35.6",
     "tailwindcss": "^4.3.5",
     "typescript": "~5.9.3",

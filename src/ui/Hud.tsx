@@ -290,8 +290,8 @@ export function Toast() {
 }
 
 /**
- * The loading veil: stays up until everything the sandbox opens with is in (World.tsx: models, pictures and clips,
- * sound), with a bar for the share loaded and the step under way.
+ * The loading veil: stays up until everything the sandbox opens with is in (World.tsx: models, pictures, sound
+ * recordings), with a bar for the share loaded and the step under way.
  */
 export function Veil() {
   const status = useGame(s => s.status)

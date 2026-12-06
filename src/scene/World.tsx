@@ -3,22 +3,19 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { WebGPURenderer } from 'three/webgpu'
 import { parseDiorama, Route, type Diorama } from './parse'
-import { batchStatics, type BatchReport } from './batch'
 import { createWaveField, type WaveField } from './gpu/waves'
-import { addLeafTop, charMaterial, groundMaterial, leafMaterial, swayMaterial, waterMaterial, WEATHER, wetMaterial, type SwayKind, type WetKind } from './gpu/materials'
-import { SKY } from './Atmosphere'
-import { ecoOn, ecoState } from './eco'
-import { photoProbe } from './Photo'
+import { addLeafTop, charMaterial, groundMaterial, leafMaterial, swayMaterial, waterMaterial, wetMaterial, type SwayKind, type WetKind } from './gpu/materials'
+import { ecoOn } from './eco'
 import { postTarget, renderGate } from './PostFX'
-import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, animalWhere, bodies, extrasProbe, footGap, herdProbe, jeepGap, jeepState, loadMeter, PRIORITY, spawnEffect, tagOf, visibleInScene, yawOf, type PickTag } from './runtime'
+import { afterFirstScreen, gltfLoader, animalProbes, animalTaps, extrasProbe, jeepState, loadMeter, PRIORITY, spawnEffect, tagOf, tuning, visibleInScene, type PickTag } from './runtime'
 import { Hazards } from './Hazards'
-import { freezeStatic, loadBoard, loadManifest, loadMore, type Manifest } from './board'
+import { freezeStatic, loadBoard, loadManifest, loadMore, mergeAcrossPlates, type Manifest } from './board'
 import { Terrain, tilePieces } from './terrain'
 import { LITE_SHELLS, loadGrass, setGrassShells } from './grass'
 import { LITE_BELOW, useQuality, type Quality } from './quality'
 import { useGame } from '../store/game'
 import { asset } from '../asset'
-import { sfx } from '../audio/sound'
+import { sfx, SOUND_URLS } from '../audio/sound'
 import { isTileId, type TileId } from '../data/tiles'
 import { expectMedia, loadMedia } from '../data/preload'
 
@@ -31,7 +28,6 @@ export interface WorldData {
   grass: THREE.Group | null
   /** FFT ripples shared by every water sheet. */
   waves: WaveField
-  batches: BatchReport
   manifest: Manifest
   /** 1: first screen is up; 2: background props and scatter are in too. */
   stage: 1 | 2
@@ -39,8 +35,8 @@ export interface WorldData {
   terrain: Terrain
 }
 
-/** A/B switch for the optimisations: ?sc=off turns all off, ?sc=-leaf,-batch turns single ones off. */
-function componentOn(name: 'water' | 'leaf' | 'ground' | 'sway' | 'batch' | 'grass' | 'wet') {
+/** A/B switch for the optimisations: ?sc=off turns all off, ?sc=-leaf,-grass turns single ones off. */
+function componentOn(name: 'water' | 'leaf' | 'ground' | 'sway' | 'grass' | 'wet') {
   const v = new URLSearchParams(location.search).get('sc')
   if (!v) return true
   if (v === 'off') return false
@@ -72,11 +68,11 @@ export function useWorld() {
     let alive = true
     setStatus('loading', '铺开沙盘…')
     // The veil's bar: every model the sandbox opens with (all but the migration herd's, which waits for its button),
-    // the cards' pictures and clips, and the sound.
+    // the cards' pictures, and the sound recordings (the field clips load when played).
     const bar = () => {
       if (!alive || useGame.getState().status !== 'loading') return
       const g = useGame.getState()
-      const text = !g.boardUp ? '铺开沙盘…' : !loadMeter.complete('models') ? '请动物们入场…' : !loadMeter.complete('media') ? '准备图片和短片…'
+      const text = !g.boardUp ? '铺开沙盘…' : !loadMeter.complete('models') ? '请动物们入场…' : !loadMeter.complete('media') ? '准备图片…'
         : !loadMeter.complete('sound') ? '准备声音…' : '准备着色器…'
       useGame.setState({ loadProgress: Math.min(0.97, loadMeter.fraction() * 0.95), statusText: text })
     }
@@ -87,9 +83,14 @@ export function useWorld() {
       if ((manifest.version ?? 1) < 2 || !manifest.plates?.length) throw new Error('public/models/manifest.json: no v2 plates')
       loadMeter.expect(openingModels(manifest))
       expectMedia()
-      loadMeter.expect(['sound'], 0.3, 'sound')
-      // Once the board is up (they wait for it, as the other models do): pictures, clips and the sound.
-      afterFirstScreen().then(() => { sfx.prepare(); loadMeter.set('sound', 1); return loadMedia() }).catch(() => {})
+      // The recordings (550 KB): about a fifth of a model each on the bar.
+      loadMeter.expect(SOUND_URLS, 0.15, 'sound')
+      // Once the board is up (they wait for it, as the other models do): the pictures and the sound.
+      afterFirstScreen().then(() => {
+        sfx.prepare()
+        void sfx.load(url => loadMeter.set(url, 1))
+        return loadMedia()
+      }).catch(() => {})
       const split = true
       const board = await loadBoard(manifest)
       if (!alive) return
@@ -103,17 +104,18 @@ export function useWorld() {
       const t0 = performance.now()
       terrain.addRoad(route.pts, jeepState.hx, jeepState.hz, [...route.stops.values()].map(s => route.at(s)))
       if (location.search.includes('debug')) console.info(`road map ${Math.round(performance.now() - t0)} ms`)
-      const batches = componentOn('batch')
-        ? batchStatics(diorama.root, (g, m) => { if (isLeaf(m)) addLeafTop(g) })
-        : { meshes: 0, batches: 0, triangles: 0 }
+      // (No static batching: the v2 export already merges each plate's decoration, batch.ts found nothing to join.)
       const waves = createWaveField(gl)
       applyShaderComponents(diorama.root, waves)
+      // The ten plates' road strips and strata walls: one mesh each for the whole board.
+      const merged = mergeAcrossPlates(diorama.root, [{ name: 'road', test: /^road(_|$)/i, transparent: true }, { name: 'wall', test: /^wall_/i }])
+      if (location.search.includes('debug')) console.info(`merged ${merged.meshes} road and wall meshes into ${merged.into}`)
       useGame.getState().registerHazards(diorama.hazards.map(h => ({ name: h.name, kind: h.kind, tile: h.tile, damaged: false })))
       // Hazards fall, regrow and sink; the jeep is driven (Jeep.tsx detaches it). The rest of the board stays put.
       const moving = () => [...diorama.hazards.map(h => h.object), ...(diorama.jeep ? [diorama.jeep] : [])]
       freezeStatic(diorama.root, moving())
       setStatus('loading', '准备着色器…')
-      const base: WorldData = { diorama, route, scatter: null, grass: null, waves, batches, manifest, stage: 1, terrain }
+      const base: WorldData = { diorama, route, scatter: null, grass: null, waves, manifest, stage: 1, terrain }
       setData(base)
       // Stage 2, in the background once the first screen is up: the other props (their hazards join the game),
       // then the grass.
@@ -365,8 +367,14 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
   const get = useThree(s => s.get)
   const gl = useThree(s => s.gl) as unknown as WebGPURenderer
 
-  // FFT ripples for every water sheet (compute shaders on WebGPU, CPU on the WebGL2 fallback).
-  useFrame(({ clock }) => { if (renderGate.open) waves.update(clock.elapsedTime) })
+  // FFT ripples for every water sheet (compute shaders on WebGPU, CPU on the WebGL2 fallback). The CPU one is about
+  // 6 % of a slow frame: in the 'lite' tier it runs every 2nd frame (the ripples move a little less smoothly).
+  const fftFrame = useRef(0)
+  useFrame(({ clock }) => {
+    if (!renderGate.open) return
+    if (tuning.fftSkip && !waves.gpu && useQuality.getState().quality === 'lite' && ++fftFrame.current % 2) return
+    waves.update(clock.elapsedTime)
+  })
 
   // The scene root never moves; recomposing it every frame would force a world-matrix update of the whole
   // tree, frozen board pieces included (see freezeStatic). Moving objects still update themselves.
@@ -398,7 +406,7 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
     precompile(gl, scene, get().camera).catch(() => {}).finally(() => { if (grass) grass.visible = true; stage2.current = true })
   }, [data.stage, data.grass, gl, scene, get])
   // The veil lifts once everything the sandbox opens with is in: the board warm (the other loads start then), every
-  // listed model, picture and clip loaded and the sound ready, stage 2 and the P2 creatures compiled, the ten animals
+  // listed model, picture and recording loaded, stage 2 and the P2 creatures compiled, the ten animals
   // placed; then a few calm frames.
   // A load that never finishes holds it at most 20 s after the last model arrived.
   const gate = useRef({ phase: 'board' as 'board' | 'rest' | 'final' | 'done', since: 0, frames: 0, calm: 0 })
@@ -441,194 +449,13 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
     gl.resolveTimestampsAsync('compute').then(v => { if (typeof v === 'number' && v > 0) { p.compute += v; p.computeFrames++ } })
   }, 2)
 
-  // ?debug exposes read-only helpers for automated UI checks.
+  // ?debug: read-only helpers for the automated checks (window.__mara, debug.ts), loaded only then.
   useEffect(() => {
     if (!location.search.includes('debug')) return
-    const soloState: { hidden: THREE.Object3D[]; background: THREE.Scene['background'] } = { hidden: [], background: null }
-    ;(window as unknown as { __mara: unknown }).__mara = {
-      project(name: string) {
-        const o = diorama.root.getObjectByName(name)
-        if (!o) return null
-        const p = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).project(camera)
-        return { x: ((p.x + 1) / 2) * size.width, y: ((1 - p.y) / 2) * size.height }
-      },
-      /** The three.js scene (for the test script's mesh list). */
-      scene() { return scene },
-      /** How far each animal's footprint is from the jeep's road or the jeep (negative: on it), and if the jeep waits. */
-      room() {
-        const out: Record<string, number> = {}, p = new THREE.Vector3()
-        bodies.forEach((b, name) => {
-          b.o.getWorldPosition(p)
-          out[name] = +footGap(p.x, p.z, yawOf(b.o), b.len, b.wid, (x, z) => Math.min(data.terrain?.roadGap(x, z) ?? 9, jeepGap(x, z))).toFixed(3)
-        })
-        return { waiting: jeepState.waiting, waitFor: jeepState.waitFor, room: out }
-      },
-      /** The sound plays (its audio device runs). */
-      sound() { return sfx.running() },
-      /** Distance from (x, z) to the ground the jeep drives over. */
-      roadGap(x: number, z: number) { return data.terrain?.roadGap(x, z) ?? null },
-      /** The loading veil's list: each opening model and how much of it is in (0..1). */
-      loads() { return Object.fromEntries(loadMeter.files) },
-      /** Render tier now ('high' or 'lite') and whether the app may still change it. */
-      quality() { const q = useQuality.getState(); return { quality: q.quality, auto: q.auto } },
-      /** Material settings of every mesh whose material name matches. */
-      materials(match: string) {
-        let root: THREE.Object3D = diorama.root
-        while (root.parent) root = root.parent
-        const out: Record<string, unknown>[] = []
-        const re = new RegExp(match, 'i')
-        root.traverse(o => {
-          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
-          if (!(o as THREE.Mesh).isMesh || !m || !re.test(m.name)) return
-          out.push({ mesh: o.name, type: m.type, name: m.name, color: m.color?.getHexString(), map: m.map?.colorSpace, normal: m.normalMap?.colorSpace,
-            rough: m.roughness, metal: m.metalness, env: m.envMapIntensity, side: m.side, skinned: (o as THREE.SkinnedMesh).isSkinnedMesh === true })
-        })
-        return out
-      },
-      /** Jeep heading: angle (deg) between the model's nose (+Z) and its direction of travel along the road. */
-      jeep() {
-        let root: THREE.Object3D = diorama.root
-        while (root.parent) root = root.parent
-        const g = root.getObjectByName('jeep_root')
-        if (!g) return null
-        const nose = new THREE.Vector3(0, 0, 1).applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize()
-        const st = jeepState
-        const road = data.route.tangent(st.s, new THREE.Vector3()).multiplyScalar(Math.sign(st.to - st.from) || 1).setY(0).normalize()
-        const r = (v: THREE.Vector3) => [+v.x.toFixed(2), +v.z.toFixed(2)]
-        return { s: +st.s.toFixed(2), moving: st.moving, nose: r(nose), travel: r(road), angle: Math.round(THREE.MathUtils.radToDeg(nose.angleTo(road))) }
-      },
-      /**
-       * Camera on one object of the scene (name as three.js has it, e.g. animal_zebra, tent_camp_1, ground_hippo):
-       * from azimuth `az` (degrees round +Y, 0 = from +Z) and `polar` (degrees down from straight up), at
-       * `fit` times the object's bounding radius. For side-by-side shots with the Blender renders.
-       * `local` measures the azimuth from the object's own front (+Z) instead of world +Z.
-       */
-      focus(name: string, az = -45, polar = 65, fit = 2.4, local = false) {
-        let root: THREE.Object3D = diorama.root
-        while (root.parent) root = root.parent
-        const o = root.getObjectByName(name)
-        const ctl = get().controls as unknown as { setLookAt: (...a: (number | boolean)[]) => Promise<void>; minDistance: number } | null
-        if (!o || !ctl) return null
-        const sphere = new THREE.Box3().setFromObject(o).getBoundingSphere(new THREE.Sphere())
-        if (local) {
-          const f = new THREE.Vector3(0, 0, 1).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()))
-          az += THREE.MathUtils.radToDeg(Math.atan2(f.x, f.z))
-        }
-        const a = THREE.MathUtils.degToRad(az), p = THREE.MathUtils.degToRad(polar)
-        const d = Math.max(0.3, sphere.radius * fit)
-        const c = sphere.center
-        ctl.minDistance = 0.1
-        void ctl.setLookAt(c.x + d * Math.sin(p) * Math.sin(a), c.y + d * Math.cos(p), c.z + d * Math.sin(p) * Math.cos(a), c.x, c.y, c.z, false)
-        return { center: c.toArray().map(v => +v.toFixed(2)), radius: +sphere.radius.toFixed(2) }
-      },
-      /**
-       * Only `name` and its children stay visible, on a flat background, so its colours can be measured
-       * against the reference art under the app's own light. unsolo() shows everything again.
-       */
-      solo(name: string, bg = '#f3e6d0') {
-        let root: THREE.Object3D = diorama.root
-        while (root.parent) root = root.parent
-        const o = root.getObjectByName(name)
-        if (!o) return false
-        const keep = new Set<THREE.Object3D>()
-        o.traverse(c => { keep.add(c) })
-        for (let p = o.parent; p; p = p.parent) keep.add(p)
-        root.traverse(c => {
-          if (keep.has(c) || !c.visible) return
-          if ((c as THREE.Mesh).isMesh || (c as THREE.Line).isLine || (c as THREE.Points).isPoints) { c.visible = false; soloState.hidden.push(c) }
-        })
-        if (root instanceof THREE.Scene) { soloState.background = root.background; root.background = new THREE.Color(bg) }
-        return true
-      },
-      unsolo() {
-        soloState.hidden.forEach(c => { c.visible = true })
-        soloState.hidden.length = 0
-        let root: THREE.Object3D = diorama.root
-        while (root.parent) root = root.parent
-        if (root instanceof THREE.Scene) root.background = soloState.background
-        return true
-      },
-      /** Hazard names and kinds, and the same as a hazard going wrong (wildfire, felled tree, ...). */
-      hazards() { return Object.values(useGame.getState().hazards).map(h => `${h.kind}:${h.name}${h.damaged ? '*' : ''}`) },
-      damage(name: string) { useGame.getState().damage(name); return useGame.getState().hazards[name]?.damaged ?? false },
-      /** The game store, for UI checks (open a card, stamp the passport, ...). */
-      game: useGame,
-      /** An animal's reaction phase, mood and current clip. */
-      probe(id: string) { return animalProbes.get(id)?.() ?? null },
-      /** Same as tapping the animal (also crocodile, gazelle, vulture, explorer_f, explorer_m). */
-      tap(id: string) { animalTaps.get(id as never)?.(); return animalTaps.has(id as never) },
-      /** The P2 creatures: ready, where the crocodile is, what the herd and the crew are doing, LOD use. */
-      extras() { return extrasProbe.get() },
-      /** The migration herd: backend, count, lap and phase, open fords, how many migrate / wait / swim / are on the far bank. */
-      herd() { return herdProbe.get() },
-      /** The eco mask: per fire / water hazard its reach, how far the damage has spread, the undoing wave, the renewal glow. */
-      eco() { return ecoState.painter?.probe() ?? null },
-      /** The photo mode's framing now: subject, its screen spot and size, composition, moment, stars, caption. */
-      photo() { const f = photoProbe.get(); return { on: useGame.getState().photo, ...f, x: +f.x.toFixed(3), y: +f.y.toFixed(3), size: +f.size.toFixed(3), comp: +f.comp.toFixed(2) } },
-      /** The herd's route (waypoints, gates, home) and every boid's position and state, for a top-down map. */
-      herdDump() { return herdProbe.dump() },
-      /** Time of day and weather: the chosen hour and weather, the hour shown on the sun track, the eased uniforms. */
-      weather() {
-        const s = useGame.getState()
-        const r = (v: number) => +v.toFixed(3)
-        return { hour: r(s.hour), period: s.period, weather: s.weather, shown: r(SKY.shown), rain: r(SKY.rain), wetness: r(SKY.wet), dust: r(SKY.dust),
-          fireflies: r(WEATHER.fireflies.value), stars: r(WEATHER.stars.value), mist: r(WEATHER.mist.value), lamps: r(SKY.lamps), wind: [r(WEATHER.windVec.value.x), r(WEATHER.windVec.value.y)] }
-      },
-      /** World position of each species' lead animal now (they roam), and how far it is from its spot. */
-      animals() {
-        const out: Record<string, number[]> = {}
-        animalWhere.forEach((p, id) => {
-          const s = diorama.pois.get(id as never)?.position
-          out[id] = [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), s ? +p.distanceTo(s).toFixed(2) : -1]
-        })
-        return out
-      },
-      /** Screen position of an animal's main spot. */
-      where(id: string) {
-        const s = animalWhere.get(id) ?? diorama.pois.get(id as never)?.position
-        if (!s) return null
-        const p = s.clone().project(camera)
-        return { x: Math.round(((p.x + 1) / 2) * size.width), y: Math.round(((1 - p.y) / 2) * size.height) }
-      },
-      state() {
-        const s = useGame.getState()
-        return { at: s.at, dest: s.dest, eco: s.eco, card: s.card, stamps: Object.keys(s.stamps), damaged: Object.values(s.hazards).filter(h => h.damaged).map(h => h.name), trap: s.trap }
-      },
-      backend() {
-        const b = (gl as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend
-        return `${b?.isWebGPUBackend ? 'webgpu' : 'webgl2'} fft=${waves.gpu ? 'gpu' : 'cpu'} batches=${data.batches.batches}/${data.batches.meshes}`
-      },
-      /** Meshes, triangles and shadow casters per name prefix (whole scene, before culling). */
-      stats() {
-        const rows: Record<string, { meshes: number; tris: number; casters: number; casterTris: number }> = {}
-        let root: THREE.Object3D = diorama.root
-        while (root.parent) root = root.parent
-        root.traverseVisible(o => {
-          const m = o as THREE.Mesh
-          if (!m.isMesh) return
-          const g = m.geometry
-          const n = (g.index ? g.index.count : g.getAttribute('position').count) / 3
-          const inst = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1
-          const key = (m.name || m.parent?.name || '?').replace(/[_.]?\d+$/, '').split('_').slice(0, 2).join('_')
-          const r = rows[key] ??= { meshes: 0, tris: 0, casters: 0, casterTris: 0 }
-          r.meshes++
-          r.tris += n * inst
-          if (m.castShadow) { r.casters++; r.casterTris += n * inst }
-        })
-        return Object.entries(rows).sort((a, b) => b[1].tris - a[1].tris)
-      },
-      perf() {
-        const p = perf.current
-        const out = {
-          gpuRenderMs: +(p.render / Math.max(1, p.frames)).toFixed(2),
-          gpuComputeMs: +(p.compute / Math.max(1, p.computeFrames)).toFixed(3),
-          frames: p.frames, drawCalls: p.drawCalls, triangles: p.triangles,
-        }
-        Object.assign(p, { render: 0, frames: 0, compute: 0, computeFrames: 0 })
-        return out
-      },
-    }
-  }, [camera, size, diorama, gl, waves, data.batches, get])
+    let alive = true
+    void import('./debug').then(m => { if (alive) m.installDebug({ camera, size, scene, gl, data, get, perf }) })
+    return () => { alive = false }
+  }, [camera, size, scene, gl, data, get])
 
   useFrame((_, dt) => {
     // Snares appear now and then on the rhino or elephant tiles.
@@ -667,7 +494,9 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
       game.damage(tag.name)
       return
     }
-    const tile = tag.tile && isTileId(tag.tile) ? tag.tile as TileId : null
+    // The road is one mesh for the whole board (mergeAcrossPlates): its plate is the one under the tap.
+    const id = tag.tile ?? (tag.kind === 'road' ? data.terrain.tileAt(best.h.point.x, best.h.point.z) : null)
+    const tile = id && isTileId(id) ? id as TileId : null
     if (!tile) return
     if (tag.kind === 'ground' && tile === game.at && !game.dest) {
       const { distance } = route.nearest(best.h.point)

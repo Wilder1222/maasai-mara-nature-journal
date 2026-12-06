@@ -6,13 +6,15 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { SPECIES, SPECIES_BY_ID, type SpeciesId } from '../data/species'
 import type { Diorama, Spot } from './parse'
-import { afterFirstScreen, animalHeight, animalProbes, animalTaps, animalWhere, bodies, disposeObject, footGap, gltfLoader, jeepGap, spawnEffect } from './runtime'
+import { afterFirstScreen, animalHeight, animalProbes, animalTaps, animalWhere, bodies, disposeObject, gltfLoader, spawnEffect, tuning } from './runtime'
+import { footGap, jeepRoom, PAD, roomOk, stepAside, walkable, type Foot } from './walk'
 import type { Terrain } from './terrain'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
 import { ROUTE_ORDER, type TileId } from '../data/tiles'
 import { mediaSrc } from '../data/preload'
+import { useQuality } from './quality'
 
 /** Model height in board units (the jeep is ~0.6 tall). */
 const HEIGHT: Record<SpeciesId, number> = {
@@ -63,19 +65,37 @@ interface Instance {
   fit: { scale: number; flip: number }
   /** Last pose of the reaction that was clear of the jeep, and how clear (the frame guard goes back to it). */
   safe: { x: number; y: number; z: number; ry: number; room: number }
+  /**
+   * Bones and meshes under the model, with matrixAutoUpdate off: they are recomposed only on the frames the clip
+   * advances (stepClips), not on every frame for every bone of every animal. acc: time not yet given to the mixer.
+   */
+  nodes: THREE.Object3D[]
+  acc: number
+  frame: number
 }
 
-/** Room kept between an animal and the jeep's path or body (board units): a gap you can see, not a touch. */
-const PAD = 0.12
-export interface Foot { len: number; wid: number }
+const FRUSTUM = new THREE.Frustum(), VIEW = new THREE.Matrix4(), SPHERE = new THREE.Sphere()
+/** Animals under this many pixels tall step their clips every 3rd frame (lite tier: under LITE_PX every 2nd). */
+const FAR_PX = 40
+const LITE_PX = 90
 
-/** How far an animal's footprint at (x, z), heading yaw, is from the road the jeep drives on and from the jeep. */
-export function jeepRoom(t: Terrain, x: number, z: number, yaw: number, f: Foot) {
-  return footGap(x, z, yaw, f.len, f.wid, (cx, cz) => Math.min(t.roadGap(cx, cz), jeepGap(cx, cz)))
+/**
+ * Advances one animal's clip. Off screen it waits (the time adds up, at most a second, and is given to it when it is
+ * in view again); far away or small on a slow device it steps every 2nd or 3rd frame. `busy`: it is reacting to a
+ * tap, so it is what the visitor watches: every frame.
+ */
+function stepClips(inst: Instance, dt: number, camera: THREE.Camera, pxPerUnit: number, height: number, lite: boolean, busy: boolean) {
+  if (!inst.mixer) return
+  const p = inst.home.position
+  if (tuning.clipSkip && !FRUSTUM.intersectsSphere(SPHERE.set(p, Math.max(0.3, height)))) { inst.acc = Math.min(1, inst.acc + dt); return }
+  const px = (height * pxPerUnit) / Math.max(0.05, camera.position.distanceTo(p))
+  const every = busy || !tuning.clipSkip ? 1 : px < FAR_PX ? 3 : lite && px < LITE_PX ? 2 : 1
+  inst.acc += dt
+  if (++inst.frame % every) return
+  inst.mixer.update(inst.acc)
+  inst.acc = 0
+  for (const n of inst.nodes) n.updateMatrix()
 }
-
-/** A step is fine when it ends clear of the jeep, or further from it than before (on its way out). */
-export const roomOk = (next: number, now: number) => next >= PAD || next > now + 1e-4
 
 /** Roaming: walking speed (units/s) and how far from its spot (units) each species wanders; the hippo keeps to the water. */
 const ROAM: Record<SpeciesId, { speed: number; range: number; water?: boolean }> = {
@@ -103,7 +123,7 @@ function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number
   const h = HEIGHT[id] * spot.scale
   const inst: Instance = { home, pivot, model: new THREE.Group(), mixer: null, actions: {}, phase, current: null, backing: false,
     roam: { target: null, wait: 2 + phase * 9, lift: 0 }, foot: { len: h * 1.3, wid: h * 0.55 },
-    fit: { scale: 1, flip: 1 }, safe: { x: 0, y: 0, z: 0, ry: 0, room: Infinity } }
+    fit: { scale: 1, flip: 1 }, safe: { x: 0, y: 0, z: 0, ry: 0, room: Infinity }, nodes: [], acc: 0, frame: Math.floor(phase * 7) }
   if (src) {
     const model = cloneSkinned(src.scene)
     // Skinned bounds are computed through the bones, so their world matrices must be current.
@@ -131,6 +151,10 @@ function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number
       idle.time = phase * idle.getClip().duration
       inst.current = 'idle'
     }
+    // Pose the first frame, then hand the bones' local matrices to stepClips (the model's own transform stays live:
+    // the breathing scales it).
+    mixer.update(0)
+    model.traverse(o => { if (o !== model) { o.updateMatrix(); o.matrixAutoUpdate = false; inst.nodes.push(o) } })
   }
   pivot.add(inst.model)
   return inst
@@ -229,6 +253,7 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
   const look = useRef<{ yaw: number; until: number } | null>(null)
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), w: new THREE.Vector3() }), [])
   const alert = useGame(s => s.alert)
+  const lite = useQuality(s => s.quality === 'lite')
 
   useEffect(() => {
     instances.forEach(i => group.add(i.home))
@@ -362,11 +387,15 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
     } else if (alert.from === 'fire' && fsm.current.phase === 'idle') start('angry')
   }, [alert]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useFrame((_, rawDt) => {
+  useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 0.05)
     const f = fsm.current
     const now = performance.now() / 1000
-    instances.forEach(i => i.mixer?.update(dt))
+    const cam = state.camera as THREE.PerspectiveCamera
+    FRUSTUM.setFromProjectionMatrix(VIEW.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    const pxPerUnit = state.size.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov ?? 32) / 2))
+    const busy = f.phase !== 'idle' && f.phase !== 'cooldown'
+    instances.forEach((i, j) => stepClips(i, dt, cam, pxPerUnit, h, lite, busy && (j === 0 || !!MOVES[id][f.mood].herd)))
     const move = MOVES[id][f.mood]
     if (f.phase === 'curious' || f.phase === 'temperament') {
       f.t += dt
@@ -468,28 +497,6 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
   }
 }
 
-const RING: [number, number][] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]
-
-/**
- * A straight walk from a to b that stays on the plate, on dry land (in water for the hippo), off props and cliffs.
- * With a footprint it also keeps off the jeep's road (an animal standing on it may only walk away from it).
- */
-export function walkable(t: Terrain, tile: string, ax: number, az: number, bx: number, bz: number, water: boolean, r: number, foot?: Foot) {
-  const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.08))
-  const yaw = Math.atan2(bx - ax, bz - az)
-  let prev = t.height(ax, az), room = foot ? jeepRoom(t, ax, az, yaw, foot) : 0
-  for (let i = 1; i <= n; i++) {
-    const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n
-    const y = t.height(x, z)
-    if (y === null || prev === null || Math.abs(y - prev) > 0.05) return false
-    for (const [ox, oz] of RING) if (t.tileAt(x + ox * r, z + oz * r) !== tile || t.waterAt(x + ox * r, z + oz * r) !== water) return false
-    if (!t.free(x, z, r * 0.6)) return false
-    if (foot) { const k = jeepRoom(t, x, z, yaw, foot); if (!roomOk(k, room)) return false; room = k }
-    prev = y
-  }
-  return true
-}
-
 /** A random walk target 0.4-1.7 units away, within the species' range of its spot and walkable all the way. */
 function pickTarget(t: Terrain, tile: string, from: THREE.Vector3, anchor: THREE.Vector3, id: SpeciesId, r: number, foot: Foot) {
   const cfg = ROAM[id]
@@ -519,23 +526,6 @@ function clearSpot(t: Terrain, inst: Instance, tile: string, water: boolean, r: 
     h.position.set(x, y + (ground === null ? 0 : h.position.y - ground), z)
     return
   }
-}
-
-/**
- * Asked by the jeep (it is waiting on the road): a walk away from it, to the clearest of a few places 0.3-1.1 units
- * off, roughly away from the jeep. Null when no walk gets clearer.
- */
-function stepAside(t: Terrain, tile: string, from: THREE.Vector3, yaw: number, jx: number, jz: number, water: boolean, r: number, foot: Foot) {
-  const away = Math.atan2(from.x - jx, from.z - jz)
-  let best: THREE.Vector3 | null = null, bestRoom = jeepRoom(t, from.x, from.z, yaw, foot) + 0.04
-  for (let n = 0; n < 16; n++) {
-    const a = away + (Math.random() - 0.5) * Math.PI * 1.3, d = 0.3 + Math.random() * 0.8
-    const x = from.x + Math.sin(a) * d, z = from.z + Math.cos(a) * d
-    const room = jeepRoom(t, x, z, a, foot)
-    if (room <= bestRoom || !walkable(t, tile, from.x, from.z, x, z, water, r, foot)) continue
-    best = new THREE.Vector3(x, 0, z); bestRoom = room
-  }
-  return best
 }
 
 /**

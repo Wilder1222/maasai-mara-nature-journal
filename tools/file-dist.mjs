@@ -10,7 +10,7 @@
 // What this does:
 //   1. bundles assets/index-*.js and the chunks it imports into one classic script, assets/app.js (esbuild, IIFE),
 //      and loads it with <script defer> (no type="module", no crossorigin);
-//   2. moves every file under models/ and basis/ into files/<path>.js, a classic script holding it as base64, and
+//   2. moves every file under models/, basis/ and sounds/ (the recordings) into files/<path>.js, a classic script holding it as base64, and
 //      adds assets/file-shim.js, which answers the app's fetch() of those paths from them (one <script> tag per
 //      file, loaded on first use, freed after it is read). Over http the same build works too.
 // Images (<img>) and videos (<video>) under art/ and media/ open from file:// as they are and stay files.
@@ -19,9 +19,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { build } from 'esbuild'
 
-const MIME = { '.glb': 'model/gltf-binary', '.json': 'application/json', '.bin': 'application/octet-stream', '.webp': 'image/webp', '.png': 'image/png', '.ktx2': 'image/ktx2', '.js': 'text/javascript', '.wasm': 'application/wasm' }
+const MIME = { '.glb': 'model/gltf-binary', '.json': 'application/json', '.bin': 'application/octet-stream', '.webp': 'image/webp', '.png': 'image/png', '.ktx2': 'image/ktx2', '.js': 'text/javascript', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.md': 'text/markdown' }
 // Folders whose files the app fetch()es (everything else is used through <img> / <video> / CSS).
-const FETCHED = ['models', 'basis']
+const FETCHED = ['models', 'basis', 'sounds']
 
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])
 const rel = (root, f) => path.relative(root, f).split(path.sep).join('/')
@@ -116,14 +116,19 @@ export async function convert(dist) {
     const dir = path.join(dist, top)
     if (!fs.existsSync(dir)) continue
     for (const f of walk(dir)) {
+      // Notes for people (sounds/CREDITS.md) stay as they are.
+      if (/\.md$/i.test(f)) continue
       const key = rel(dist, f)
       const bytes = fs.readFileSync(f)
       const out = path.join(dist, 'files', ...key.split('/')) + '.js'
       fs.mkdirSync(path.dirname(out), { recursive: true })
       fs.writeFileSync(out, `__maraFile(${JSON.stringify(key)},"${bytes.toString('base64')}")\n`)
       files[key] = [MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', bytes.length]
+      fs.rmSync(f)
     }
-    fs.rmSync(dir, { recursive: true, force: true })
+    // Folders left empty go (a folder with a note in it stays).
+    const prune = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) prune(path.join(d, e.name)); if (!fs.readdirSync(d).length) fs.rmdirSync(d) }
+    prune(dir)
   }
   fs.writeFileSync(path.join(dist, 'assets', 'file-shim.js'), shim(files))
 

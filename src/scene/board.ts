@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { gltfLoader } from './runtime'
 import { asset } from '../asset'
 import { registerNightLights } from './look'
@@ -135,6 +136,65 @@ export function freezeStatic(root: THREE.Object3D, keep: THREE.Object3D[]) {
     o.updateMatrix()
     o.matrixAutoUpdate = false
   })
+}
+
+/** Float, non-interleaved, indexed copy of a geometry (the export's meshes are quantised and often interleaved). */
+function toFloat(src: THREE.BufferGeometry) {
+  const g = new THREE.BufferGeometry()
+  for (const [name, attr] of Object.entries(src.attributes)) {
+    const a = attr as THREE.BufferAttribute
+    const k = a.itemSize, n = a.count, out = new Float32Array(n * k)
+    const get = [a.getX, a.getY, a.getZ, a.getW]
+    for (let i = 0; i < n; i++) for (let c = 0; c < k; c++) out[i * k + c] = get[c].call(a, i)
+    g.setAttribute(name, new THREE.BufferAttribute(out, k))
+  }
+  const n = src.index ? src.index.count : src.getAttribute('position').count
+  const ids = new Uint32Array(n)
+  for (let i = 0; i < n; i++) ids[i] = src.index ? src.index.getX(i) : i
+  g.setIndex(new THREE.BufferAttribute(ids, 1))
+  return g
+}
+
+/**
+ * Pieces every plate carries once that look the same on all of them (the road strips and the strata walls): one mesh
+ * per kind for the whole board instead of one per plate, 17 draw calls fewer each frame (the WebGL2 fallback pays
+ * a CPU cost per draw). Called after the shader components are on, so the merged mesh keeps the first part's
+ * material (they are all the same: one texture, same settings). They never move; a tap on the road finds its plate
+ * from the hit point (World.tsx). Returns how many meshes went into how many.
+ */
+export function mergeAcrossPlates(root: THREE.Object3D, kinds: { name: string; test: RegExp; transparent?: boolean }[]) {
+  root.updateMatrixWorld(true)
+  const toRoot = new THREE.Matrix4().copy(root.matrixWorld).invert(), rel = new THREE.Matrix4()
+  const report = { meshes: 0, into: 0 }
+  for (const kind of kinds) {
+    const groups = new Map<string, THREE.Mesh[]>()
+    root.traverse(o => {
+      const m = o as THREE.Mesh
+      // Transparent parts only where the kind allows it (the road's soft edges: the strips never overlap, so drawing
+      // them in one go needs no back-to-front order between them).
+      if (!m.isMesh || Array.isArray(m.material) || !kind.test.test(m.name) || ((m.material as THREE.Material).transparent && !kind.transparent)) return
+      const mat = m.material as THREE.MeshStandardMaterial
+      const key = `${mat.map?.uuid ?? mat.name}|${Object.keys(m.geometry.attributes).sort().join(',')}`
+      groups.set(key, [...(groups.get(key) ?? []), m])
+    })
+    for (const parts of groups.values()) {
+      if (parts.length < 2) continue
+      const merged = mergeGeometries(parts.map(m => toFloat(m.geometry).applyMatrix4(rel.multiplyMatrices(toRoot, m.matrixWorld))), false)
+      if (!merged) continue
+      merged.computeBoundingBox(); merged.computeBoundingSphere()
+      const mesh = new THREE.Mesh(merged, parts[0].material)
+      mesh.name = `${kind.name}_board`
+      mesh.castShadow = parts.some(m => m.castShadow)
+      mesh.receiveShadow = parts.some(m => m.receiveShadow)
+      const pick = parts[0].userData.pick as { kind: string } | undefined
+      if (pick) mesh.userData.pick = { ...pick, tile: null }
+      root.add(mesh)
+      parts.forEach(m => { m.removeFromParent(); m.geometry.dispose() })
+      report.meshes += parts.length
+      report.into++
+    }
+  }
+  return report
 }
 
 /** Stage 2: more pieces into an existing board. */

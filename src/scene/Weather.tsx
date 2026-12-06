@@ -131,6 +131,53 @@ function grassCover(grass: THREE.Object3D, box: THREE.Box3, cell = 0.08) {
   }
 }
 
+/** Props the rain does not stop on: things in the air or that move, and the ground pieces the drops already use. */
+const NO_COVER = /^(ground|water|road|wall|board|plate|grass|tuft|scatter|mist|weather|herd|jeep|animal|extra|balloon|fire|flame|smoke|trap|stump|sign)/i
+
+/**
+ * Tops of the props over the ground (tree crowns, tents, kopje rocks, termite mounds, logs): a `cell`-sized height grid
+ * over `box`, the highest surface in each square. A drop over one stops there (and makes no splash ring) instead of
+ * falling through to the ground.
+ */
+function coverTops(root: THREE.Object3D, box: THREE.Box3, cell = 0.04) {
+  const nx = Math.max(1, Math.ceil((box.max.x - box.min.x) / cell)), nz = Math.max(1, Math.ceil((box.max.z - box.min.z) / cell))
+  const top = new Float32Array(nx * nz).fill(-Infinity)
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+  root.updateMatrixWorld(true)
+  root.traverse(o => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return
+    for (let it: THREE.Object3D | null = mesh; it && it !== root; it = it.parent) if (NO_COVER.test(it.name) || !it.visible) return
+    const pos = mesh.geometry.getAttribute('position'), index = mesh.geometry.getIndex()
+    const n = index ? index.count : pos.count
+    const at = (k: number) => (index ? index.getX(k) : k)
+    for (let t = 0; t + 2 < n; t += 3) {
+      a.fromBufferAttribute(pos, at(t)).applyMatrix4(mesh.matrixWorld)
+      b.fromBufferAttribute(pos, at(t + 1)).applyMatrix4(mesh.matrixWorld)
+      c.fromBufferAttribute(pos, at(t + 2)).applyMatrix4(mesh.matrixWorld)
+      const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+      if (Math.abs(d) < 1e-12) continue
+      const i0 = Math.max(0, Math.ceil((Math.min(a.x, b.x, c.x) - box.min.x) / cell - 0.5))
+      const i1 = Math.min(nx - 1, Math.floor((Math.max(a.x, b.x, c.x) - box.min.x) / cell - 0.5))
+      const j0 = Math.max(0, Math.ceil((Math.min(a.z, b.z, c.z) - box.min.z) / cell - 0.5))
+      const j1 = Math.min(nz - 1, Math.floor((Math.max(a.z, b.z, c.z) - box.min.z) / cell - 0.5))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = box.min.x + (i + 0.5) * cell, z = box.min.z + (j + 0.5) * cell
+        const w1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d
+        const w2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d
+        const w3 = 1 - w1 - w2
+        if (w1 < -1e-6 || w2 < -1e-6 || w3 < -1e-6) continue
+        const y = w1 * a.y + w2 * b.y + w3 * c.y, k = j * nx + i
+        if (y > top[k]) top[k] = y
+      }
+    }
+  })
+  return (x: number, z: number) => {
+    const i = Math.floor((x - box.min.x) / cell), j = Math.floor((z - box.min.z) / cell)
+    return i >= 0 && j >= 0 && i < nx && j < nz ? top[j * nx + i] : -Infinity
+  }
+}
+
 /** The drop's clock: seconds since it left the cloud (t), seconds of falling (fall), its speed. */
 function dropClock(d: Node) {
   const s = abs(d.w)
@@ -376,15 +423,26 @@ export function Weather({ diorama, terrain, grass }: { diorama: Diorama; terrain
     ;(parts.flies.geometry as THREE.InstancedBufferGeometry).instanceCount = n.flies
   }, [tier, parts])
 
-  // Once the shell grass is in (stage 2), its drops lose their splash ring (the streaks share the data but ignore the sign).
+  // Once stage 2 is in (the shell grass and the last props): drops into the grass lose their splash ring (the streaks
+  // share the data but ignore the sign), and drops over a tree crown, a tent or a rock stop on top of it.
   useEffect(() => {
     if (!grass) return
     const inGrass = grassCover(grass, parts.box)
+    const cover = coverTops(diorama.root, parts.box)
+    const drops = parts.rain.geometry.getAttribute('iDrop') as THREE.InstancedBufferAttribute
     const attr = parts.splash.geometry.getAttribute('iDrop') as THREE.InstancedBufferAttribute
     const a = attr.array as Float32Array
-    for (let i = 0; i < parts.drops; i++) if (a[i * 4 + 3] > 0 && inGrass(a[i * 4], a[i * 4 + 1])) a[i * 4 + 3] *= -1
+    let covered = 0
+    for (let i = 0; i < parts.drops; i++) {
+      const k = i * 4, y = cover(a[k], a[k + 1])
+      if (y > a[k + 2] + 0.03) { a[k + 2] = y; if (a[k + 3] > 0) a[k + 3] *= -1; covered++ }
+      else if (a[k + 3] > 0 && inGrass(a[k], a[k + 1])) a[k + 3] *= -1
+    }
+    if (drops.array !== a) (drops.array as Float32Array).set(a)
+    drops.needsUpdate = true
     attr.needsUpdate = true
-  }, [grass, parts])
+    if (location.search.includes('debug')) console.info(`rain: ${covered} of ${parts.drops} drops stop on props`)
+  }, [grass, parts, diorama])
 
   useEffect(() => () => {
     for (const m of [parts.rain, parts.splash, parts.dust, parts.flies, ...parts.mist]) {

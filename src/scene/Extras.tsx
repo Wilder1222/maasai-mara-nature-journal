@@ -6,7 +6,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Diorama, Route } from './parse'
 import type { Terrain } from './terrain'
-import { jeepRoom, roomOk, walkable, type Foot } from './Animals'
+import { jeepRoom, roomOk, walkable, type Foot } from './walk'
 import { precompile } from './World'
 import { afterFirstScreen, animalProbes, animalTaps, animalWhere, bodies, disposeObject, extrasProbe, forgetShared, herdState, jeepState, loadShared, spawnEffect } from './runtime'
 import { useQuality } from './quality'
@@ -126,6 +126,54 @@ interface Creature {
   yawGoal: number | null
   /** Footprint on the ground (length, width), to keep clear of the jeep. */
   foot: Foot
+  /** The explorers: the arms that swing while they walk (the photographer's camera arm stays), the feet they follow. */
+  arms: {
+    l: THREE.Object3D; r: THREE.Object3D | null; lf: THREE.Object3D; rf: THREE.Object3D; w: number
+    /** Each arm's pose from its clip, and the rotation set on it last (swingBone). */
+    kl: { base: THREE.Quaternion; set: THREE.Quaternion }; kr: { base: THREE.Quaternion; set: THREE.Quaternion }
+  } | null
+}
+
+const ARM = { axis: new THREE.Vector3(), q: new THREE.Quaternion(), up: new THREE.Quaternion(), v: new THREE.Vector3() }
+/** Swing of the arms: radians per unit the left foot is ahead of the right (rig units, 1.6 tall), and at most. */
+const SWING = { k: 1.6, max: 0.45 }
+
+/** Where a bone is in its model's own frame (from the local matrices stepClips just recomposed). */
+function inModel(o: THREE.Object3D, model: THREE.Object3D, out: THREE.Vector3) {
+  out.set(0, 0, 0)
+  for (let it: THREE.Object3D | null = o; it && it !== model; it = it.parent) out.applyMatrix4(it.matrix)
+  return out
+}
+
+/**
+ * Turns `bone` by `angle` round the model's left-right axis (positive: the hanging arm swings back), from the pose
+ * the clip gives it. The mixer only writes a bone when its clip value changes (a still arm: once), so the clip's
+ * pose is kept in `base` and taken again whenever the bone no longer holds the value set here last (`set`).
+ */
+function swingBone(bone: THREE.Object3D, model: THREE.Object3D, angle: number, keep: { base: THREE.Quaternion; set: THREE.Quaternion }) {
+  if (!bone.quaternion.equals(keep.set)) keep.base.copy(bone.quaternion)
+  ARM.up.identity()
+  for (let it = bone.parent; it && it !== model; it = it.parent) ARM.up.premultiply(it.quaternion)
+  ARM.axis.set(1, 0, 0).applyQuaternion(ARM.up.invert())
+  bone.quaternion.copy(keep.base).premultiply(ARM.q.setFromAxisAngle(ARM.axis, angle))
+  keep.set.copy(bone.quaternion)
+  bone.updateMatrix()
+}
+
+/**
+ * The explorers' walk clips keep the arms still. While they walk, the hanging arms swing with the stride, each one
+ * against the foot on its side (left foot ahead, left arm back), easing in and out as the walk starts and stops.
+ */
+function swingArms(c: Creature, dt: number) {
+  const a = c.arms
+  if (!a) return
+  a.w += ((c.current === 'walk' ? 1 : 0) - a.w) * (1 - Math.exp(-dt * 6))
+  if (a.w < 0.001 && a.kl.base.equals(a.kl.set)) return
+  const lz = inModel(a.lf, c.model, ARM.v).z
+  const ahead = lz - inModel(a.rf, c.model, ARM.v).z
+  const angle = a.w < 0.001 ? 0 : THREE.MathUtils.clamp(ahead * SWING.k, -SWING.max, SWING.max) * a.w
+  swingBone(a.l, c.model, angle, a.kl)
+  if (a.r) swingBone(a.r, c.model, -angle, a.kr)
 }
 
 const HIT_GEO = new THREE.BoxGeometry(1, 1, 1)
@@ -194,7 +242,14 @@ function makeCreature(src: GLTF, id: ExtraId, name: string, phase: number, base 
   const cr: Creature = {
     id, root, model, mixer, actions, base, current: null, body, lod, far: false, acc: 0, frame: 0, height: dims.y, hit, spare: false, nodes,
     home: new THREE.Vector3(), from: new THREE.Vector3(), target: null, act: 'idle', t: 0, wait: 0, lift: 0, yawGoal: null,
-    foot: { len: Math.max(dims.x, dims.z), wid: Math.min(dims.x, dims.z) },
+    foot: { len: Math.max(dims.x, dims.z), wid: Math.min(dims.x, dims.z) }, arms: null,
+  }
+  if (id === 'explorer_f' || id === 'explorer_m') {
+    const bone = (n: string) => model.getObjectByName(n)
+    const l = bone('LeftArm'), r = bone('RightArm'), lf = bone('LeftFoot'), rf = bone('RightFoot')
+    // The photographer holds the camera in her right hand: only her left arm swings.
+    const keep = (b?: THREE.Object3D) => ({ base: (b?.quaternion ?? new THREE.Quaternion()).clone(), set: new THREE.Quaternion(NaN, NaN, NaN, NaN) })
+    if (l && lf && rf) cr.arms = { l, r: id === 'explorer_m' ? r ?? null : null, lf, rf, w: 0, kl: keep(l), kr: keep(r) }
   }
   const first = actions[base] ?? actions.idle
   if (first) {
@@ -714,8 +769,9 @@ class ExtrasWorld {
       c.acc += dt
       if (!c.far || ++c.frame % 3 === 0) {
         c.mixer.update(c.acc)
-        c.acc = 0
         for (const n of c.nodes) n.updateMatrix()
+        swingArms(c, c.acc)
+        c.acc = 0
       }
     }
   }

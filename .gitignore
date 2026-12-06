@@ -19,3 +19,6 @@ release/
 models/gen/**/*.glb
 models/work/
 models/textures/
+
+# npm test reports
+test-results/

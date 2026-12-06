@@ -40,7 +40,7 @@ export function afterFirstScreen(): Promise<void> {
 /**
  * Progress of everything the sandbox opens with (the loading veil's bar), in three groups: 'models' (World.tsx
  * lists them from the manifest; each gltfLoader.loadAsync of a listed file reports its bytes as it downloads),
- * 'media' (the cards' pictures and field clips, data/preload.ts) and 'sound' (the synthesiser made ready,
+ * 'media' (the cards' pictures, data/preload.ts) and 'sound' (the recordings, fetched and decoded by
  * audio/sound.ts). Each item has a weight (a model 1, a picture much less), so the bar moves with the work. A file
  * that fails counts as done, so one missing file cannot hold the veil for good. Loaded later and not listed: the
  * migration herd's models.
@@ -106,27 +106,11 @@ export const jeepState = {
 }
 
 /**
- * Signed distance on the ground from (px, pz) to a box centred at (cx, cz), turned by `yaw` (nose along +Z),
- * half sizes hx and hz: negative inside.
+ * Frame-time savings that can be switched off for an A/B in one page (?debug: __mara.tune): clipSkip, animals far
+ * away or off screen step their clips less often (Animals.tsx); fftSkip, the CPU water ripples every 2nd frame in
+ * the 'lite' tier (World.tsx).
  */
-export function boxGap(px: number, pz: number, cx: number, cz: number, yaw: number, hx: number, hz: number) {
-  const dx = px - cx, dz = pz - cz, c = Math.cos(yaw), s = Math.sin(yaw)
-  const qx = Math.abs(dx * c - dz * s) - hx, qz = Math.abs(dx * s + dz * c) - hz
-  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0)
-}
-
-/** Distance on the ground from (x, z) to the jeep's body where it is now (negative inside). */
-export const jeepGap = (x: number, z: number) => boxGap(x, z, jeepState.position.x, jeepState.position.z, jeepState.yaw, jeepState.hx, jeepState.hz)
-
-/**
- * An animal's footprint as three circles along its heading (back, middle, front), radius half its width, so a long
- * body (an elephant, a giraffe) keeps clear of the jeep by its nose and tail too. Calls `fn` with each centre;
- * returns the smallest `fn` minus the radius.
- */
-export function footGap(x: number, z: number, yaw: number, len: number, wid: number, fn: (x: number, z: number) => number) {
-  const r = wid / 2, a = Math.max(0, len / 2 - r), fx = Math.sin(yaw) * a, fz = Math.cos(yaw) * a
-  return Math.min(fn(x - fx, z - fz), fn(x, z), fn(x + fx, z + fz)) - r
-}
+export const tuning = { clipSkip: true, fftSkip: true }
 
 /**
  * Everything that walks on the board and must not go through the jeep: the ten species' animals and the P2
@@ -136,10 +120,6 @@ export function footGap(x: number, z: number, yaw: number, len: number, wid: num
  */
 export interface Body { o: THREE.Object3D; len: number; wid: number; shoo?: (x: number, z: number) => void }
 export const bodies = new Map<string, Body>()
-
-/** World heading (radians round +Y, 0 = +Z) of an object. */
-const FWD = new THREE.Vector3()
-export function yawOf(o: THREE.Object3D) { o.getWorldDirection(FWD); return Math.atan2(FWD.x, FWD.z) }
 
 export type EffectKind =
   | 'ring' | 'pulse' | 'radar' | 'burst' | 'rain' | 'smoke' | 'sparkle' | 'eyes' | 'ripple'
