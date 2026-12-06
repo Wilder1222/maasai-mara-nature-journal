@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
-  Fn, If, Loop, Return, atan, attribute, cos, dot, exp, float, floor, fract, instanceIndex, int, ivec2, length, max, min,
+  Fn, If, Loop, Return, abs, atan, attribute, cos, dot, exp, float, floor, fract, instanceIndex, int, ivec2, length, max, min,
   mix, normalLocal, normalize, select, sin, smoothstep, sqrt, step, storage, texture, textureLoad, time, uint, uniform,
   uniformArray, vec2, vec3, vec4, vertexIndex,
 } from 'three/tsl'
@@ -66,10 +66,12 @@ const SEP = { along: 0.55, push: 0.35, max: 0.12 }
 /** Width of the migrating column: each animal keeps to its own lane across the route (narrowed by walls and crowding). */
 const LANE = 0.34
 const CELL = 0.06
+/** The herd keeps this far from the ground the jeep drives over (an animal's mesh reaches ~0.17 from its centre). */
+const ROAD_KEEP = 0.2
 const TILES = new Set(['wildebeest', 'hippo'])
 const GRAZE_R = 1.5
 const WP_MAX = 96
-const REP_MAX = 10
+const REP_MAX = 12
 /**
  * The two fords, by x range on the hippo plate (the river runs along x there, the far bank is a strip by the board's
  * edge): out across the eastern one, back across the western one, clear of the hippo's pool further west.
@@ -138,7 +140,8 @@ function buildField(t: Terrain): Field | null {
     const lvl = t.waterLevel(x, z)
     depth[k] = lvl !== null ? Math.max(0, lvl - h) : 0
     const tile = t.tileAt(x, z)
-    walk[k] = tile && TILES.has(tile) && t.free(x, z, 0.04) ? 1 : 0
+    // Not on the jeep's road either (the herd's way never crosses it): it walks beside it.
+    walk[k] = tile && TILES.has(tile) && t.free(x, z, 0.04) && t.roadGap(x, z) > ROAD_KEEP ? 1 : 0
   }
   // Off the board: the height of the nearest known cell, so a bilinear read at the edge does not dip.
   for (let pass = 0; pass < 4; pass++) for (let k = 0; k < n; k++) {
@@ -333,7 +336,8 @@ function planRoute(f: Field, t: Terrain, d: Diorama, route: Route): RouteData | 
 // --------------------------------------------------------------------------------------- vertex animation
 
 interface Clip { start: number; frames: number; dur: number }
-interface Vat { tex: THREE.DataTexture; rows: number; idle: Clip; walk: Clip; run: Clip | null; geometry: THREE.InstancedBufferGeometry; material: THREE.MeshStandardMaterial }
+/** reach: how far the mesh goes from the animal's centre on the ground (its nose, its tail), board units. */
+interface Vat { tex: THREE.DataTexture; rows: number; idle: Clip; walk: Clip; run: Clip | null; geometry: THREE.InstancedBufferGeometry; material: THREE.MeshStandardMaterial; reach: number }
 
 /**
  * Bakes the far mesh's idle, walk and (if any) run clips into a texture: x = vertex, y = frame; the first half of
@@ -398,6 +402,8 @@ function bakeVat(src: GLTF, meshName: string, kind: Kind, clips: { idle: string;
   for (let k = 0; k < nv; k++) box.expandByPoint(v.fromArray(pos, k * 3))
   const s = HEIGHT[kind] / Math.max(1e-4, box.max.y - box.min.y)
   const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2
+  let reach = 0
+  for (let r = 0; r < total; r++) for (let k = 0; k < nv; k++) { const o = (r * nv + k) * 3; reach = Math.max(reach, Math.hypot(pos[o] - cx, pos[o + 2] - cz) * s) }
   const half = new Uint16Array(nv * total * 2 * 4)
   const f16 = THREE.DataUtils.toHalfFloat
   for (let r = 0; r < total; r++) for (let k = 0; k < nv; k++) {
@@ -413,7 +419,7 @@ function bakeVat(src: GLTF, meshName: string, kind: Kind, clips: { idle: string;
   g.setIndex(geo.getIndex())
   for (const name of ['position', 'normal', 'uv']) { const at = geo.getAttribute(name); if (at) g.setAttribute(name, at) }
   g.instanceCount = 0
-  return { tex, rows: total, idle: out.idle, walk: out.walk, run: out.run ?? null, geometry: g, material: sk.material as THREE.MeshStandardMaterial }
+  return { tex, rows: total, idle: out.idle, walk: out.walk, run: out.run ?? null, geometry: g, material: sk.material as THREE.MeshStandardMaterial, reach }
 }
 
 /** Per-instance boid data for the material: position + heading, velocity + walk phase + speed, kind + body + seed. */
@@ -469,6 +475,14 @@ interface Control {
   fear: [number, number, number, number]
   /** x, z, r, strength per entry */
   reps: Float32Array
+  /**
+   * The jeep's box: centre x, z, heading, on (1/0); half width and half length; and how far the wildebeest and the
+   * gazelle meshes reach from their centres. No step ends with a mesh inside the box.
+   */
+  jeep: [number, number, number, number]
+  jeepHalf: [number, number, number, number]
+  /** The lane ahead of the jeep: from x, z to x, z, half width, strength (0: off). */
+  lane: [number, number, number, number, number, number]
 }
 
 interface Sim {
@@ -523,6 +537,8 @@ function gpuSim(gl: THREE.WebGPURenderer, f: Field, r: RouteData, a: ReturnType<
     dt: uniform(0), time: uniform(0), lap: uniform(0), lapStart: uniform(-1e6), span: uniform(LAP.spread.gpu), lite: uniform(0),
     gates: uniform(new THREE.Vector4(r.gates[0], r.gates[1], 0, 0)), fear: uniform(new THREE.Vector4(0, 0, 1, 0)),
     home: uniform(new THREE.Vector3(r.home.x, r.home.y, GRAZE_R)),
+    jeep: uniform(new THREE.Vector4()), jeepHalf: uniform(new THREE.Vector4(0.28, 0.555, 0.17, 0.12)),
+    laneA: uniform(new THREE.Vector4()), laneK: uniform(new THREE.Vector2(1, 0)),
   }
   const nWp = r.points.length
   const wps = uniformArray(Array.from({ length: WP_MAX }, (_, k) => { const p = r.points[Math.min(k, nWp - 1)]; return new THREE.Vector4(p.x, p.y, 0, 0) }), 'vec4')
@@ -571,7 +587,14 @@ function gpuSim(gl: THREE.WebGPURenderer, f: Field, r: RouteData, a: ReturnType<
     const kSpec = mix(float(1), float(SPEED.gazelleK), I.x)
     const fd = p.sub(U.fear.xy), fl = length(fd).max(0.001)
     const fearK = U.fear.w.mul(float(1).sub(smoothstep(U.fear.z.mul(0.4), U.fear.z, fl)))
-    const vmax = mix(select(migrating, float(SPEED.trek), float(SPEED.graze)).mul(select(water, float(SPEED.waterK), float(1))), float(SPEED.flee), fearK).mul(kSpec)
+    // The jeep's lane (the road just ahead of it while it drives): pushed out across it, away from its middle line,
+    // and free to hurry (a grazer too) while in it.
+    const la = U.laneA.xy, ab = U.laneA.zw.sub(la)
+    const tt = max(min(dot(p.sub(la), ab).div(dot(ab, ab).max(1e-6)), float(1)), float(0))
+    const ld = p.sub(la.add(ab.mul(tt))), ll = length(ld).max(0.001)
+    const laneW = select(U.laneK.y.greaterThan(0), max(float(1).sub(ll.div(U.laneK.x)), float(0)), float(0))
+    const vmax = max(mix(select(migrating, float(SPEED.trek), float(SPEED.graze)).mul(select(water, float(SPEED.waterK), float(1))), float(SPEED.flee), fearK).mul(kSpec),
+      laneW.mul(SPEED.trek * 1.3))
     // Grazing: now and then a few steps (go), drawn back once outside the pasture.
     const toHome = U.home.xy.sub(p), dh = length(toHome).max(0.001)
     const outside = smoothstep(U.home.z.mul(0.75), U.home.z, dh)
@@ -599,8 +622,9 @@ function gpuSim(gl: THREE.WebGPURenderer, f: Field, r: RouteData, a: ReturnType<
       const d = p.sub(R.xy), l = length(d).max(0.001), reach = R.z.add(I.y).add(0.08)
       If(l.lessThan(reach).and(R.w.greaterThan(0)), () => { acc.addAssign(d.div(l).mul(float(1).sub(l.div(reach)).mul(R.w.mul(3)))) })
     })
+    acc.addAssign(ld.div(ll).mul(laneW.mul(U.laneK.y.mul(3))))
     const nv = v.add(acc.mul(U.dt)).toVar()
-    If(migrating.not().and(go.lessThan(0.5)).and(fearK.lessThan(0.05)), () => { nv.mulAssign(exp(U.dt.mul(-3))) })
+    If(migrating.not().and(go.lessThan(0.5)).and(fearK.lessThan(0.05)).and(laneW.lessThan(0.01)), () => { nv.mulAssign(exp(U.dt.mul(-3))) })
     const sp = length(nv)
     If(sp.greaterThan(vmax), () => { nv.mulAssign(vmax.div(sp)) })
     const push = sep.mul(SEP.push).toVar()
@@ -620,6 +644,18 @@ function gpuSim(gl: THREE.WebGPURenderer, f: Field, r: RouteData, a: ReturnType<
     const p0 = P.xz
     const p1 = p0.add(v.add(Nx.zw).mul(U.dt)).toVar()
     If(at(p1).z.lessThan(0.01), () => { p1.assign(p0) })
+    // The jeep is solid: a step that ends inside its box (grown by the animal's body) ends on the box's nearer side.
+    If(U.jeep.w.greaterThan(0.5), () => {
+      const cs = cos(U.jeep.z), sn = sin(U.jeep.z), jd = p1.sub(U.jeep.xy)
+      const lx = jd.x.mul(cs).sub(jd.y.mul(sn)), lz = jd.x.mul(sn).add(jd.y.mul(cs))
+      const reach = mix(U.jeepHalf.z, U.jeepHalf.w, I.x).add(0.02)
+      const ex = U.jeepHalf.x.add(reach), ez = U.jeepHalf.y.add(reach)
+      If(abs(lx).lessThan(ex).and(abs(lz).lessThan(ez)), () => {
+        const side = ex.sub(abs(lx)).lessThan(ez.sub(abs(lz)))
+        const nx = select(side, select(lx.lessThan(0), ex.negate(), ex), lx), nz = select(side, lz, select(lz.lessThan(0), ez.negate(), ez))
+        p1.assign(U.jeep.xy.add(vec2(nx.mul(cs).add(nz.mul(sn)), nz.mul(cs).sub(nx.mul(sn)))))
+      })
+    })
     const F = at(p1)
     const sp = length(v)
     const dh = atan(v.x, v.y).sub(P.w)
@@ -657,6 +693,10 @@ function gpuSim(gl: THREE.WebGPURenderer, f: Field, r: RouteData, a: ReturnType<
       U.dt.value = c.dt; U.time.value = c.time; U.lap.value = c.lap; U.lapStart.value = c.lapStart; U.span.value = c.span; U.lite.value = c.lite
       U.gates.value.set(...c.gates)
       U.fear.value.set(...c.fear)
+      U.jeep.value.set(...c.jeep)
+      U.jeepHalf.value.set(...c.jeepHalf)
+      U.laneA.value.set(c.lane[0], c.lane[1], c.lane[2], c.lane[3])
+      U.laneK.value.set(c.lane[4], c.lane[5])
       for (let k = 0; k < REP_MAX; k++) repVals[k].fromArray(c.reps, k * 4)
       gl.compute([steer, move])
     },
@@ -719,7 +759,12 @@ function cpuSim(f: Field, r: RouteData, a: ReturnType<typeof seedAgents>): Sim &
         const fdx = px - c.fear[0], fdz = pz - c.fear[1], fl = Math.max(0.001, Math.hypot(fdx, fdz))
         const fearK = c.fear[3] * (1 - ss(c.fear[2] * 0.4, c.fear[2], fl))
         const base = (migrating ? SPEED.trek : SPEED.graze) * (water ? SPEED.waterK : 1)
-        const vmax = (base + (SPEED.flee - base) * fearK) * kSpec
+        // The jeep's lane (as on the GPU).
+        const la = c.lane, lbx = la[2] - la[0], lbz = la[3] - la[1]
+        const tt = Math.min(1, Math.max(0, ((px - la[0]) * lbx + (pz - la[1]) * lbz) / Math.max(1e-6, lbx * lbx + lbz * lbz)))
+        const ldx = px - la[0] - lbx * tt, ldz = pz - la[1] - lbz * tt, ll = Math.max(0.001, Math.hypot(ldx, ldz))
+        const laneW = la[5] > 0 ? Math.max(0, 1 - ll / la[4]) : 0
+        const vmax = Math.max((base + (SPEED.flee - base) * fearK) * kSpec, laneW * SPEED.trek * 1.3)
         let dx: number, dz: number
         const go = fract(c.time * 0.09 + seed * 7.31) < 0.4 ? 1 : 0
         if (migrating) {
@@ -747,8 +792,9 @@ function cpuSim(f: Field, r: RouteData, a: ReturnType<typeof seedAgents>): Sim &
           const ddx = px - c.reps[R], ddz = pz - c.reps[R + 1], l = Math.max(0.001, Math.hypot(ddx, ddz)), reach = c.reps[R + 2] + body + 0.08
           if (l < reach) { const w = (1 - l / reach) * c.reps[R + 3] * 3; accx += (ddx / l) * w; accz += (ddz / l) * w }
         }
+        if (laneW > 0) { const w = laneW * la[5] * 3; accx += (ldx / ll) * w; accz += (ldz / ll) * w }
         let nx = vx + accx * dt, nz = vz + accz * dt
-        if (!migrating && !go && fearK < 0.05) { const d = Math.exp(-3 * dt); nx *= d; nz *= d }
+        if (!migrating && !go && fearK < 0.05 && laneW < 0.01) { const d = Math.exp(-3 * dt); nx *= d; nz *= d }
         const sp = Math.hypot(nx, nz)
         if (sp > vmax) { nx *= vmax / sp; nz *= vmax / sp }
         let ux = sx * SEP.push, uz = sz * SEP.push
@@ -760,6 +806,17 @@ function cpuSim(f: Field, r: RouteData, a: ReturnType<typeof seedAgents>): Sim &
         const k = i * 4, vx = next[k], vz = next[k + 1]
         let px = pos[k] + (vx + next[k + 2]) * dt, pz = pos[k + 2] + (vz + next[k + 3]) * dt
         if (sampleField(f, px, pz).dist < 0.01) { px = pos[k]; pz = pos[k + 2] }
+        // The jeep is solid (as on the GPU): out of its box, grown by the body, on the nearer side.
+        if (c.jeep[3] > 0.5) {
+          const cs = Math.cos(c.jeep[2]), sn = Math.sin(c.jeep[2]), jx = px - c.jeep[0], jz = pz - c.jeep[1]
+          let lx = jx * cs - jz * sn, lz = jx * sn + jz * cs
+          const reach = (info[k] > 0.5 ? c.jeepHalf[3] : c.jeepHalf[2]) + 0.02
+          const ex = c.jeepHalf[0] + reach, ez = c.jeepHalf[1] + reach
+          if (Math.abs(lx) < ex && Math.abs(lz) < ez) {
+            if (ex - Math.abs(lx) < ez - Math.abs(lz)) lx = lx < 0 ? -ex : ex; else lz = lz < 0 ? -ez : ez
+            px = c.jeep[0] + lx * cs + lz * sn; pz = c.jeep[1] + lz * cs - lx * sn
+          }
+        }
         const sp = Math.hypot(vx, vz)
         if (sp > 0.012) { const d = Math.atan2(vx, vz) - pos[k + 3]; pos[k + 3] += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-6 * dt)) }
         const stride = info[k] > 0.5 ? STRIDE.gazelle : STRIDE.wildebeest
@@ -808,6 +865,8 @@ class HerdWorld {
   private rippleT = 0
   private splashT = 0
   private swimmers: [number, number, number][] = []
+  /** x, z of every animal on the board now (for the jeep, herdState.boids). */
+  private xz = new Float32Array(0)
   private repObjs: { o: THREE.Object3D; r: number; k: number }[] = []
   private lastTap = new THREE.Vector3()
   private hasTap = false
@@ -816,7 +875,9 @@ class HerdWorld {
   constructor(readonly sim: Sim, private b: Built, private scene: THREE.Object3D, counts: Record<Kind, number>, liteCounts: Record<Kind, number>) {
     this.counts = counts
     this.liteCounts = liteCounts
-    this.c = { dt: 0, time: 0, lap: 0, lapStart: -1e6, span: sim.gpu ? LAP.spread.gpu : LAP.spread.cpu, lite: 0, gates: [b.route.gates[0], b.route.gates[1], 0, 0], fear: [0, 0, 1, 0], reps: new Float32Array(REP_MAX * 4) }
+    this.c = { dt: 0, time: 0, lap: 0, lapStart: -1e6, span: sim.gpu ? LAP.spread.gpu : LAP.spread.cpu, lite: 0, gates: [b.route.gates[0], b.route.gates[1], 0, 0], fear: [0, 0, 1, 0], reps: new Float32Array(REP_MAX * 4),
+      jeep: [0, 0, 0, 0], jeepHalf: [jeepState.hx, jeepState.hz, b.vats.wildebeest.reach, b.vats.gazelle.reach], lane: [0, 0, 0, 0, 1, 0] }
+    herdState.reach = Math.max(b.vats.wildebeest.reach, b.vats.gazelle.reach)
     this.group.name = 'herd'
     let offset = 0
     for (const kind of KINDS) {
@@ -925,10 +986,12 @@ class HerdWorld {
     s.migrating = 0; s.waiting = [0, 0]; s.pending = [0, 0]; s.swimming = 0; s.farBank = 0; s.active = 0; s.back = 0; s.swimOut = 0; s.swimBack = 0
     this.swimmers.length = 0
     const farZ = r.farZ
+    if (this.xz.length < N * 2) this.xz = new Float32Array(N * 2)
     for (let i = 0; i < N; i++) {
       if (!this.isActive(i)) continue
-      s.active++
       const k = i * 4, x = pos[k], z = pos[k + 2]
+      this.xz[s.active * 2] = x; this.xz[s.active * 2 + 1] = z
+      s.active++
       // Joined this lap and home again.
       if (this.c.lap > 0 && st[k + 1] < 0.5 && st[k + 2] === this.c.lap) s.back++
       if (st[k + 1] > 0.5 && st[k + 2] === this.c.lap) {
@@ -973,13 +1036,24 @@ class HerdWorld {
     const c = this.c
     c.dt = dt
     c.time = now
-    // Kept clear of the jeep, the lead animals, the hippo and the crocodile.
+    // Kept clear of the jeep, the lead animals, the hippo and the crocodile. The jeep is two circles along its body
+    // (and the move pass puts anyone inside its box back out). While it drives, the road just ahead of it is a lane
+    // they are pushed out of across it (harder while it waits for them), so the column parts in front of it.
     if (!this.repObjs.length) this.find()
     c.reps.fill(0)
     const w = new THREE.Vector3()
     const put = (k: number, x: number, z: number, r: number, s: number) => c.reps.set([x, z, r, s], k * 4)
-    put(0, jeepState.position.x, jeepState.position.z, 0.36, 1.6)
-    this.repObjs.slice(0, REP_MAX - 1).forEach((e, k) => { e.o.getWorldPosition(w); put(k + 1, w.x, w.z, e.r, e.o.visible ? e.k : 0) })
+    const J = jeepState, fx = Math.sin(J.yaw), fz = Math.cos(J.yaw), a = J.hz - J.hx
+    const jr = J.hx + herdState.reach + 0.05
+    put(0, J.position.x - fx * a, J.position.z - fz * a, jr, 1.6)
+    put(1, J.position.x + fx * a, J.position.z + fz * a, jr, 1.6)
+    this.repObjs.slice(0, REP_MAX - 2).forEach((e, k) => { e.o.getWorldPosition(w); put(k + 2, w.x, w.z, e.r, e.o.visible ? e.k : 0) })
+    if (J.moving) {
+      const L = J.hz + 0.8
+      c.lane = [J.position.x, J.position.z, J.position.x + J.forward.x * L, J.position.z + J.forward.z * L, J.hx + herdState.reach + 0.08, J.waiting ? 2.4 : 1.2]
+    } else c.lane[5] = 0
+    c.jeep = [J.position.x, J.position.z, J.yaw, 1]
+    c.jeepHalf[0] = J.hx; c.jeepHalf[1] = J.hz
     if (c.fear[3] > 0) c.fear[3] = Math.max(0, c.fear[3] - dt * this.fearDecay)
     // Laps only when asked for (the 大迁徙 button); between them the herd grazes in the pasture.
     if (this.lapState === 'graze' && c.lap < this.lapsWanted() && now >= this.nextLap) {
@@ -1010,6 +1084,7 @@ class HerdWorld {
       this.sim.sync()
       this.readStats()
       this.placeHits()
+      herdState.boids = this.xz.subarray(0, this.stats.active * 2)
       herdState.crossing = this.swimmers.length ? this.swimmers.reduce((a, p) => a.set(a.x + p[0] / this.swimmers.length, 0, a.z + p[2] / this.swimmers.length), new THREE.Vector3()) : null
       herdState.centre = this.centre()
       if (c.lap > 0) {
@@ -1180,7 +1255,8 @@ export function Herd({ diorama, route, terrain, urls }: { diorama: Diorama; rout
   useEffect(() => {
     herdProbe.get = () => (world ? world.probe(ready) : { ready: false })
     herdProbe.dump = () => world?.dump() ?? null
-    return () => { herdProbe.get = () => null; herdProbe.dump = () => null; herdState.crossing = null; herdState.centre = null; herdState.fear = 0 }
+    herdState.startle = world ? (x, z) => world.react(false, new THREE.Vector3(x, 0, z)) : null
+    return () => { herdProbe.get = () => null; herdProbe.dump = () => null; herdState.crossing = null; herdState.centre = null; herdState.fear = 0; herdState.boids = null; herdState.startle = null }
   }, [world, ready])
 
   // ?debug&herdx=N: N steps a frame (a time-lapse of the laps for the test script).

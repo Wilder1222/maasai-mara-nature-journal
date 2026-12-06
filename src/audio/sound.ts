@@ -6,18 +6,26 @@ let master: GainNode | null = null
 let ambience: { stop: () => void } | null = null
 let noiseBuffer: AudioBuffer | null = null
 
+const AC = typeof window === 'undefined' ? undefined
+  : window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+
+/** Two seconds of white noise, the source of the wind, rain, hiss and splash sounds. */
+function makeNoise(c?: AudioContext) {
+  const rate = c?.sampleRate ?? 48000, len = rate * 2
+  const b = c ? c.createBuffer(1, len, rate) : new AudioBuffer({ length: len, sampleRate: rate, numberOfChannels: 1 })
+  const d = b.getChannelData(0)
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
+  return b
+}
+
 function audio() {
   if (!ctx) {
-    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     if (!AC) return null
     ctx = new AC()
     master = ctx.createGain()
     master.gain.value = useGame.getState().muted ? 0 : 0.8
     master.connect(ctx.destination)
-    const len = ctx.sampleRate * 2
-    noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate)
-    const d = noiseBuffer.getChannelData(0)
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
+    noiseBuffer ??= makeNoise(ctx)
   }
   if (ctx.state === 'suspended') void ctx.resume()
   return ctx
@@ -112,6 +120,16 @@ useGame.subscribe((s, prev) => {
 })
 
 export const sfx = {
+  /**
+   * Behind the loading veil: the sounds are made ready (the noise they are cut from), without starting the audio
+   * device, which browsers only allow after a click (unlock).
+   */
+  prepare() {
+    if (noiseBuffer || !AC) return
+    try { noiseBuffer = makeNoise() } catch { /* no AudioBuffer constructor (old Safari): made at the first click */ }
+  },
+  /** Sound is playing (or this browser has none): nothing left to wait for. */
+  running() { return !AC || ctx?.state === 'running' },
   /** Call from a user gesture: browsers only allow audio after one. */
   unlock() {
     if (!ctx) { audio(); startAmbience(useGame.getState().period === 'night'); weatherBed(useGame.getState().weather) } else audio()

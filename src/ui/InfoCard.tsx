@@ -5,6 +5,7 @@ import { ROUTE_ORDER, TILE_BY_ID, type TileId } from '../data/tiles'
 import { useGame, type EcoTopic } from '../store/game'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
+import { mediaSrc } from '../data/preload'
 
 /** Plan 3.4: the rain cloud (7.8) and the ranger toolbox (7.9), cut out of their reference images (v2_ui_cutout.py). */
 const FIX_ART: Partial<Record<EcoTopic, string>> = {
@@ -46,9 +47,9 @@ function SpeciesCard({ id }: { id: SpeciesId }) {
   return <div>
     <div className="relative aspect-[21/9] rounded-t-[18px] overflow-hidden bg-[#e9dfcf]">
       {play
-        ? <video key={s.video} src={s.video} poster={s.poster} className="w-full h-full object-cover" autoPlay muted playsInline controls loop />
+        ? <video key={s.video} src={mediaSrc(s.video)} poster={mediaSrc(s.poster)} className="w-full h-full object-cover" autoPlay muted playsInline controls loop />
         : <button className="group w-full h-full" onClick={() => { sfx.click(); setPlay(true) }} aria-label={`播放${s.name}实拍短片`}>
-          <img src={s.poster} alt="" className="w-full h-full object-cover" />
+          <img src={mediaSrc(s.poster)} alt="" className="w-full h-full object-cover" />
           <span className="absolute inset-0 grid place-items-center bg-ink/10 group-hover:bg-ink/20 transition-colors">
             <span className="w-12 h-12 rounded-full bg-paper/90 grid place-items-center shadow-lg"><Play size={20} className="text-olive-deep translate-x-0.5" /></span>
           </span>
@@ -129,7 +130,7 @@ function TileCard({ id }: { id: TileId }) {
   const open = useGame(s => s.openCard)
   const next = ROUTE_ORDER[(ROUTE_ORDER.indexOf(id) + 1) % ROUTE_ORDER.length]
   return <div className="p-5">
-    <img src={t.art} alt="" className="w-full aspect-[16/9] object-cover rounded-xl" />
+    <img src={mediaSrc(t.art)} alt="" className="w-full aspect-[16/9] object-cover rounded-xl" />
     <h2 className="mt-3 text-[19px] font-bold">{t.name}</h2>
     <p className="mt-1 text-[14px] leading-relaxed text-ink-soft">{t.desc}</p>
     {t.species && <button className="mt-2 text-[13px] font-semibold text-olive-deep underline" onClick={() => { sfx.click(); open({ type: 'species', id: t.species! }) }}>查看这里的明星 · {SPECIES_BY_ID[t.species].name}</button>}
@@ -159,7 +160,7 @@ function EcoCard({ topic, name }: { topic: EcoTopic; name?: string }) {
     </div>
     <p className="mt-3 text-[14px] leading-relaxed">{e.text}</p>
     {(damaged || topic === 'offroad') && <div className="mt-3 flex items-center gap-3">
-      {topic !== 'offroad' && FIX_ART[topic] && <img src={FIX_ART[topic]} alt="" className="w-16 h-16 object-contain drop-shadow-md -my-1" />}
+      {topic !== 'offroad' && FIX_ART[topic] && <img src={mediaSrc(FIX_ART[topic])} alt="" className="w-16 h-16 object-contain drop-shadow-md -my-1" />}
       <button className={`btn ${topic === 'offroad' ? '' : 'btn-clay'}`} onClick={act}><e.FixIcon size={17} />{e.fix}</button>
     </div>}
     {!damaged && topic !== 'offroad' && <div className="mt-4 text-[13px] text-olive-deep font-semibold">已经修复好了，谢谢你！</div>}
@@ -177,7 +178,7 @@ function ReserveCard() {
   return <div className="p-4">
     {/* The banner takes what the screen height leaves (the rest of the card is about 395 px; it sits 116 px above
         the bottom, the brand card ends 82 px from the top): 150 px from 760 px screens up, 110 px on 720. */}
-    <img src={asset('art/overview.webp')} alt="" className="w-full h-[clamp(72px,calc(100vh-610px),150px)] object-cover rounded-xl" />
+    <img src={mediaSrc(asset('art/overview.webp'))} alt="" className="w-full h-[clamp(72px,calc(100vh-610px),150px)] object-cover rounded-xl" />
     <h2 className="mt-2.5 text-[18px] font-bold leading-tight">{RESERVE.name}</h2>
     <div className="font-latin italic text-[12.5px] text-ink-soft">{RESERVE.english}</div>
     <dl className="mt-2 grid grid-cols-2 gap-1.5">

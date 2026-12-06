@@ -6,9 +6,9 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Diorama, Route } from './parse'
 import type { Terrain } from './terrain'
-import { walkable } from './Animals'
+import { jeepRoom, roomOk, walkable, type Foot } from './Animals'
 import { precompile } from './World'
-import { afterFirstScreen, animalProbes, animalTaps, animalWhere, disposeObject, extrasProbe, forgetShared, herdState, jeepState, loadShared, spawnEffect } from './runtime'
+import { afterFirstScreen, animalProbes, animalTaps, animalWhere, bodies, disposeObject, extrasProbe, forgetShared, herdState, jeepState, loadShared, spawnEffect } from './runtime'
 import { useQuality } from './quality'
 import { useGame } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -124,6 +124,8 @@ interface Creature {
   wait: number
   lift: number
   yawGoal: number | null
+  /** Footprint on the ground (length, width), to keep clear of the jeep. */
+  foot: Foot
 }
 
 const HIT_GEO = new THREE.BoxGeometry(1, 1, 1)
@@ -192,6 +194,7 @@ function makeCreature(src: GLTF, id: ExtraId, name: string, phase: number, base 
   const cr: Creature = {
     id, root, model, mixer, actions, base, current: null, body, lod, far: false, acc: 0, frame: 0, height: dims.y, hit, spare: false, nodes,
     home: new THREE.Vector3(), from: new THREE.Vector3(), target: null, act: 'idle', t: 0, wait: 0, lift: 0, yawGoal: null,
+    foot: { len: Math.max(dims.x, dims.z), wid: Math.min(dims.x, dims.z) },
   }
   const first = actions[base] ?? actions.idle
   if (first) {
@@ -285,8 +288,11 @@ class ExtrasWorld {
     const hippo = this.d.pois.get('hippo')?.position ?? box.getCenter(new THREE.Vector3())
     const mid = box.getCenter(new THREE.Vector3())
     const score = (v: THREE.Vector3) => -Math.abs(Math.hypot(v.x - hippo.x, v.z - hippo.z) - 1.8) - 0.3 * Math.hypot(v.x - mid.x, v.z - mid.z)
-    const start = this.pool.reduce((a, b) => (score(b) > score(a) ? b : a))
     const c = makeCreature(src, 'crocodile', 'extra_crocodile', 0.2, 'calm')
+    // Never near enough to the road for the jeep (where it turns round at the hippo stop) to touch it.
+    const clear = this.pool.filter(q => this.t.roadGap(q.x, q.z) > c.foot.len / 2 + 0.08)
+    if (clear.length) this.pool = clear
+    const start = this.pool.reduce((a, b) => (score(b) > score(a) ? b : a))
     c.root.position.set(start.x, (this.t.waterLevel(start.x, start.z) ?? 0) - CROC_SINK, start.z)
     c.root.rotation.y = this.rnd() * Math.PI * 2
     c.wait = 3
@@ -405,10 +411,16 @@ class ExtrasWorld {
       const x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r
       if (cheetah && Math.hypot(x - cheetah.x, z - cheetah.z) > 3.2) continue
       const goals = this.herd.map(g => new THREE.Vector3(x + g.home.x, 0, z + g.home.z))
-      if (!goals.every((q, i) => this.grazeSpot(q.x, q.z) && walkable(this.t, 'cheetah', this.herd[i].root.position.x, this.herd[i].root.position.z, q.x, q.z, false, 0.06))) continue
+      if (!goals.every((q, i) => this.grazeSpot(q.x, q.z) && walkable(this.t, 'cheetah', this.herd[i].root.position.x, this.herd[i].root.position.z, q.x, q.z, false, 0.06, this.herd[i].foot))) continue
       this.herd.forEach((g, i) => { g.target = goals[i]; g.act = 'walk'; play(g, 'walk', { fade: 0.4 }) })
       return
     }
+  }
+
+  /** The jeep is waiting for the gazelles: unless they are on the move already, they run off away from it. */
+  shoo(x: number, z: number) {
+    if (this.herd.some(g => g.target)) return
+    this.flee(new THREE.Vector3(x, 0, z))
   }
 
   private flee(from: THREE.Vector3) {
@@ -422,7 +434,7 @@ class ExtrasWorld {
         for (const deg of [0, 30, -30, 60, -60, 100, -100]) {
           const a = THREE.MathUtils.degToRad(deg + (Math.random() - 0.5) * 16)
           const x = p.x + (dx * Math.cos(a) + dz * Math.sin(a)) * dist, z = p.z + (dz * Math.cos(a) - dx * Math.sin(a)) * dist
-          if (walkable(this.t, 'cheetah', p.x, p.z, x, z, false, 0.06)) { goal = new THREE.Vector3(x, 0, z); break }
+          if (walkable(this.t, 'cheetah', p.x, p.z, x, z, false, 0.06, g.foot)) { goal = new THREE.Vector3(x, 0, z); break }
         }
         if (goal) break
       }
@@ -457,9 +469,11 @@ class ExtrasWorld {
         if (g.t > 0.64) { g.act = 'idle'; g.lift = 0 }
       } else if (g.target) {
         const flee = g.act === 'flee'
-        const px = p.x, pz = p.z
+        const px = p.x, pz = p.z, ry = g.root.rotation.y
         let left = steer(g, g.target.x, g.target.z, flee ? 0.75 : 0.11, dt, flee ? 6 : 3)
         if (t.tileAt(p.x, p.z) !== 'cheetah' || t.waterAt(p.x, p.z) || !t.free(p.x, p.z, 0.05)) { p.x = px; p.z = pz; left = 0 }
+        // Not onto the jeep's road or into the jeep.
+        else if (!roomOk(jeepRoom(t, p.x, p.z, g.root.rotation.y, g.foot), jeepRoom(t, px, pz, ry, g.foot))) { p.x = px; p.z = pz; g.root.rotation.y = ry; left = 0 }
         if (flee) { g.t += dt; g.lift = g.t < 0.9 ? 0.06 * Math.abs(Math.sin(g.t * 9)) : 0 }
         if (left < 0.03) {
           g.target = null
@@ -767,6 +781,14 @@ export function Extras({ diorama, route, terrain, urls }: { diorama: Diorama; ro
   const world = useMemo(() => (srcs ? new ExtrasWorld(srcs, diorama, route, terrain) : null), [srcs, diorama, route, terrain])
 
   // Their render pipelines are built before they show (as for stage 2), not on first sight.
+  // The gazelles and the crocodile keep clear of the jeep, and it waits for them; gazelles in its way run off.
+  useEffect(() => {
+    if (!world) return
+    const mine = [...world.herd, ...(world.croc ? [world.croc] : [])]
+    mine.forEach(c => bodies.set(c.root.name, { o: c.root, len: c.foot.len, wid: c.foot.wid, shoo: c.id === 'gazelle' ? (x, z) => world.shoo(x, z) : undefined }))
+    return () => { mine.forEach(c => bodies.delete(c.root.name)) }
+  }, [world])
+
   useEffect(() => {
     if (!world) return
     world.all.forEach(c => group.add(c.root, c.hit))

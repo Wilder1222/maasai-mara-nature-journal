@@ -5,6 +5,7 @@ import { asset } from '../asset'
 import { QUIZ } from '../data/quiz'
 import { useGame, type StampId } from '../store/game'
 import { sfx } from '../audio/sound'
+import { mediaSrc } from '../data/preload'
 
 export function Frame({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   return <div className="absolute inset-0 grid place-items-center bg-ink/25 backdrop-blur-[2px] pointer-events-auto" onClick={onClose}>
@@ -42,7 +43,7 @@ export function Passport() {
         const got = !!stamps[it.id]
         return <figure key={it.id} className="text-center">
           <div className={`stamp ${got ? 'fresh' : 'locked'}`} style={{ ['--tilt' as string]: `${(k % 3 - 1) * 7}deg` }}>
-            {it.art ? <img src={it.art} alt="" /> : it.id === 'ranger' ? <img className="cut" src={asset('art/ui/ranger_badge.webp')} alt="" /> : <Award size={42} />}
+            {it.art ? <img src={mediaSrc(it.art)} alt="" /> : it.id === 'ranger' ? <img className="cut" src={mediaSrc(asset('art/ui/ranger_badge.webp'))} alt="" /> : <Award size={42} />}
           </div>
           <figcaption className={`mt-2 text-[12px] font-semibold ${it.rare ? 'text-clay-deep' : ''}`}>{it.label}{it.rare ? ' · 稀有' : ''}</figcaption>
           {got && <div className="text-[10px] text-ink-soft tabular-nums">{new Date(stamps[it.id]!).toLocaleDateString('zh-CN')}</div>}

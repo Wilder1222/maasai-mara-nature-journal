@@ -6,7 +6,7 @@ import { abs, dot, float, normalize, normalView, uniform, uv, vec3 } from 'three
 import { SKY } from './Atmosphere'
 import { WEATHER } from './gpu/materials'
 import type { Route } from './parse'
-import { gltfLoader, jeepState, spawnEffect } from './runtime'
+import { bodies, boxGap, footGap, gltfLoader, herdState, jeepState, spawnEffect, yawOf, type Body } from './runtime'
 import { useGame } from '../store/game'
 import type { TileId } from '../data/tiles'
 import { sfx } from '../audio/sound'
@@ -16,6 +16,58 @@ import { registerNightLights } from './look'
 const smoother = (x: number) => x * x * x * (x * (x * 6 - 15) + 10)
 const UP = new THREE.Vector3(0, 1, 0)
 const ORIGIN = new THREE.Vector3()
+
+/** Seconds the jeep waits for an animal before it honks and asks it to step aside, and at most. */
+const WAIT = { shoo: 1.2, max: 20 }
+/**
+ * Room the jeep keeps from animals ahead (board units); a migrating animal counts as a circle as wide as its mesh
+ * reaches (herdState.reach). Well under the animals' own PAD (Animals.tsx) off the road, so one standing clear of the
+ * road never stops the jeep.
+ */
+const KEEP = 0.005
+/** The migrating herd as one 'body' in the way: asked to step aside, the nearest few shy away from the jeep. */
+const NO_ONE: Body = { o: new THREE.Object3D(), len: 0, wid: 0, shoo: (x, z) => herdState.startle?.(x, z) }
+
+const at = new THREE.Vector3(), tan = new THREE.Vector3(), bp = new THREE.Vector3()
+const seen: { b: Body; x: number; z: number; yaw: number }[] = []
+
+/**
+ * The first animal the jeep would run into over the next `ahead` units of road (only as far as the stop it drives
+ * to): each of the ten species' animals, the gazelles and the crocodile by their footprint, the migrating herd by
+ * a circle each. Something beside the jeep that the next metres do not bring closer does not count.
+ */
+function inTheWay(route: Route, st: typeof jeepState, dir: number, ahead: number): Body | null {
+  const left = Math.min(ahead, Math.abs(st.to - st.s))
+  if (left < 0.02) return null
+  seen.length = 0
+  for (const b of bodies.values()) {
+    if (!b.o.visible || !b.o.parent) continue
+    b.o.getWorldPosition(bp)
+    if (Math.hypot(bp.x - st.position.x, bp.z - st.position.z) > ahead + 2) continue
+    seen.push({ b, x: bp.x, z: bp.z, yaw: yawOf(b.o) })
+  }
+  const boids = herdState.boids
+  const px = st.position.x, pz = st.position.z, hx = st.hx, hz = st.hz
+  const nowGap = (x: number, z: number) => boxGap(x, z, px, pz, st.yaw, hx, hz)
+  for (let d = 0.1; d <= left + 1e-6; d += 0.1) {
+    const s = st.s + dir * Math.min(d, left)
+    route.at(s, at)
+    route.tangent(s, tan).multiplyScalar(dir)
+    const yaw = Math.atan2(tan.x, tan.z)
+    const gap = (x: number, z: number) => boxGap(x, z, at.x, at.z, yaw, hx, hz)
+    for (const e of seen) {
+      const g = footGap(e.x, e.z, e.yaw, e.b.len, e.b.wid, gap)
+      if (g < KEEP && g < footGap(e.x, e.z, e.yaw, e.b.len, e.b.wid, nowGap) - 1e-3) return e.b
+    }
+    if (boids) for (let i = 0; i + 1 < boids.length; i += 2) {
+      const x = boids[i], z = boids[i + 1]
+      if (Math.abs(x - at.x) > 1 || Math.abs(z - at.z) > 1) continue
+      const g = gap(x, z) - herdState.reach
+      if (g < KEEP && g < nowGap(x, z) - herdState.reach - 1e-3) return NO_ONE
+    }
+  }
+  return null
+}
 
 function useJeepModel(fromScene: THREE.Object3D | null) {
   const [model, setModel] = useState<THREE.Object3D | null>(null)
@@ -51,7 +103,8 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
     model?.traverse(o => { if (/wheel|tyre|tire/i.test(o.name)) list.push(o) })
     return list
   }, [model])
-  const tmp = useMemo(() => ({ q: new THREE.Quaternion(), m: new THREE.Matrix4(), f: new THREE.Vector3(), p: new THREE.Vector3(), lastS: 0 }), [])
+  const tmp = useMemo(() => ({ q: new THREE.Quaternion(), m: new THREE.Matrix4(), f: new THREE.Vector3(), p: new THREE.Vector3(), lastS: 0, v: 0 }), [])
+  const yieldTo = useRef({ go: 1, waited: 0, asked: 0, honked: false, pass: 0 })
 
   // Start at the camp stop.
   useEffect(() => {
@@ -84,7 +137,26 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
       }
     }
     if (st.moving) {
-      travel.current.t += dt
+      // An animal in the way: the jeep slows to a stop and waits; after a moment it honks and asks it to step aside.
+      const y = yieldTo.current, dir = Math.sign(st.to - st.from) || 1
+      // After WAIT.max it gives up waiting and drives on for a few seconds (nothing should keep it that long).
+      if (y.pass > 0) y.pass -= dt
+      const who = y.pass > 0 ? null : inTheWay(route, st, dir, 0.3 + tmp.v * 0.45)
+      const want = who ? 0 : 1
+      y.go += (want - y.go) * (1 - Math.exp(-dt * (want < y.go ? 10 : 2.5)))
+      if (who && y.go < 0.05) {
+        y.go = 0
+        y.waited += dt
+        if (y.waited > WAIT.shoo && (y.asked -= dt) <= 0) {
+          if (!y.honked) { y.honked = true; useGame.setState(s => ({ honk: s.honk + 1 })) }
+          y.asked = 1.5
+          who.shoo?.(st.position.x, st.position.z)
+        }
+        if (y.waited > WAIT.max) { y.pass = 4; y.waited = 0; if (location.search.includes('debug')) console.info('jeep: waited too long, drives on') }
+      } else if (!who) { y.waited = 0; y.asked = 0; y.honked = false }
+      st.waiting = !!who && y.go < 0.3
+      st.waitFor = who ? (who === NO_ONE ? 'herd' : [...bodies].find(([, b]) => b === who)?.[0] ?? '?') : ''
+      travel.current.t += dt * y.go
       const k = smoother(Math.min(1, travel.current.t / travel.current.duration))
       st.s = THREE.MathUtils.lerp(st.from, st.to, k)
       if (k >= 1) {
@@ -94,6 +166,7 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
         if (d) arrive(d)
       }
     } else {
+      st.waiting = false
       st.trailFade = Math.max(0, st.trailFade - dt * 0.45)
       if (!dest) travel.current.dest = null
     }
@@ -108,8 +181,11 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
     tmp.m.lookAt(tmp.p.copy(st.forward), ORIGIN, UP)
     tmp.q.setFromRotationMatrix(tmp.m)
     g.quaternion.slerp(tmp.q, 1 - Math.exp(-dt * 8))
+    tmp.p.set(0, 0, 1).applyQuaternion(g.quaternion)
+    st.yaw = Math.atan2(tmp.p.x, tmp.p.z)
     const moved = st.s - tmp.lastS
     tmp.lastS = st.s
+    tmp.v = dt > 0 ? Math.abs(moved) / dt : 0
     wheels.forEach(w => { w.rotation.x += Math.abs(moved) / 0.16 })
     if (body.current) {
       const time = performance.now() / 1000

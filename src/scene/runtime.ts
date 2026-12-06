@@ -38,25 +38,50 @@ export function afterFirstScreen(): Promise<void> {
 }
 
 /**
- * Progress of every model the sandbox opens with (the loading veil's bar): World.tsx lists them from the manifest
- * (`expect`), and each gltfLoader.loadAsync of a listed file reports its bytes as it downloads. A file that fails
- * counts as done, so one missing model cannot hold the veil for good. Models loaded later (the migration herd's)
- * are not listed and do not move the bar.
+ * Progress of everything the sandbox opens with (the loading veil's bar), in three groups: 'models' (World.tsx
+ * lists them from the manifest; each gltfLoader.loadAsync of a listed file reports its bytes as it downloads),
+ * 'media' (the cards' pictures and field clips, data/preload.ts) and 'sound' (the synthesiser made ready,
+ * audio/sound.ts). Each item has a weight (a model 1, a picture much less), so the bar moves with the work. A file
+ * that fails counts as done, so one missing file cannot hold the veil for good. Loaded later and not listed: the
+ * migration herd's models.
  */
 const keyOf = (u: string) => u.replace(/^(\.\/|\/)+/, '').split(/[?#]/)[0]
+export type LoadGroup = 'models' | 'media' | 'sound'
 export const loadMeter = {
   files: new Map<string, number>(),
+  weight: new Map<string, number>(),
+  group: new Map<string, LoadGroup>(),
   listeners: new Set<() => void>(),
-  expect(urls: string[]) { for (const u of urls) if (!this.files.has(keyOf(u))) this.files.set(keyOf(u), 0); this.emit() },
+  expect(urls: string[], weight = 1, group: LoadGroup = 'models') {
+    for (const u of urls) {
+      const key = keyOf(u)
+      if (this.files.has(key)) continue
+      this.files.set(key, 0); this.weight.set(key, weight); this.group.set(key, group)
+    }
+    this.emit()
+  },
   set(u: string, k: number) {
     const key = keyOf(u), was = this.files.get(key)
     if (was === undefined || k <= was) return
     this.files.set(key, Math.min(1, k))
     this.emit()
   },
-  /** 0..1 over the listed files (each counts the same). */
-  fraction() { let s = 0; this.files.forEach(k => { s += k }); return this.files.size ? s / this.files.size : 0 },
-  complete() { return this.files.size > 0 && [...this.files.values()].every(k => k >= 1) },
+  /** 0..1 over the listed items, by weight. */
+  fraction() {
+    let s = 0, w = 0
+    this.files.forEach((k, key) => { const x = this.weight.get(key) ?? 1; s += k * x; w += x })
+    return w ? s / w : 0
+  },
+  /** Every listed item in (of one group, or all). */
+  complete(group?: LoadGroup) {
+    let any = false
+    for (const [key, k] of this.files) {
+      if (group && this.group.get(key) !== group) continue
+      any = true
+      if (k < 1) return false
+    }
+    return any
+  },
   emit() { this.listeners.forEach(l => l()) },
 }
 
@@ -70,7 +95,51 @@ export const jeepState = {
   position: new THREE.Vector3(),
   forward: new THREE.Vector3(0, 0, 1),
   trailFade: 0,
+  /** Heading of the model now (radians round +Y, 0 = nose along +Z); it turns a little after the road does. */
+  yaw: 0,
+  /** Half width (x) and half length (z) of the jeep's body on the ground (jeep.glb's box: 0.56 x 1.11). */
+  hx: 0.28,
+  hz: 0.555,
+  /** Set while the jeep stands on the road waiting for an animal to get out of its way (and which one, for ?debug). */
+  waiting: false,
+  waitFor: '',
 }
+
+/**
+ * Signed distance on the ground from (px, pz) to a box centred at (cx, cz), turned by `yaw` (nose along +Z),
+ * half sizes hx and hz: negative inside.
+ */
+export function boxGap(px: number, pz: number, cx: number, cz: number, yaw: number, hx: number, hz: number) {
+  const dx = px - cx, dz = pz - cz, c = Math.cos(yaw), s = Math.sin(yaw)
+  const qx = Math.abs(dx * c - dz * s) - hx, qz = Math.abs(dx * s + dz * c) - hz
+  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0)
+}
+
+/** Distance on the ground from (x, z) to the jeep's body where it is now (negative inside). */
+export const jeepGap = (x: number, z: number) => boxGap(x, z, jeepState.position.x, jeepState.position.z, jeepState.yaw, jeepState.hx, jeepState.hz)
+
+/**
+ * An animal's footprint as three circles along its heading (back, middle, front), radius half its width, so a long
+ * body (an elephant, a giraffe) keeps clear of the jeep by its nose and tail too. Calls `fn` with each centre;
+ * returns the smallest `fn` minus the radius.
+ */
+export function footGap(x: number, z: number, yaw: number, len: number, wid: number, fn: (x: number, z: number) => number) {
+  const r = wid / 2, a = Math.max(0, len / 2 - r), fx = Math.sin(yaw) * a, fz = Math.cos(yaw) * a
+  return Math.min(fn(x - fx, z - fz), fn(x, z), fn(x + fx, z + fz)) - r
+}
+
+/**
+ * Everything that walks on the board and must not go through the jeep: the ten species' animals and the P2
+ * gazelles and crocodile, by object name. `o` is the moving part (its world position and heading are the
+ * animal's), len and wid its footprint. The jeep waits for any of them in its way and, if it has to wait, asks it
+ * to step aside (`shoo`, with the jeep's position).
+ */
+export interface Body { o: THREE.Object3D; len: number; wid: number; shoo?: (x: number, z: number) => void }
+export const bodies = new Map<string, Body>()
+
+/** World heading (radians round +Y, 0 = +Z) of an object. */
+const FWD = new THREE.Vector3()
+export function yawOf(o: THREE.Object3D) { o.getWorldDirection(FWD); return Math.atan2(FWD.x, FWD.z) }
 
 export type EffectKind =
   | 'ring' | 'pulse' | 'radar' | 'burst' | 'rain' | 'smoke' | 'sparkle' | 'eyes' | 'ripple'
@@ -124,7 +193,15 @@ export const herdProbe: { get: () => unknown; dump: () => unknown } = { get: () 
  * The migration herd for the rest of the scene: where it is swimming across the river now (null when nobody is in
  * the water; the crocodile heads there), its centre (the photo mode frames it) and how scared it is (0..1).
  */
-export const herdState: { crossing: THREE.Vector3 | null; centre: THREE.Vector3 | null; fear: number } = { crossing: null, centre: null, fear: 0 }
+export const herdState: {
+  crossing: THREE.Vector3 | null; centre: THREE.Vector3 | null; fear: number
+  /** Where each animal of the herd is (x, z pairs; GPU copies a few times a second), for the jeep to wait for. */
+  boids: Float32Array | null
+  /** How far a herd animal's mesh reaches from its centre (the larger of the two kinds). */
+  reach: number
+  /** The jeep waits for the herd: the nearest few shy away from it (x, z: the jeep). */
+  startle: ((x: number, z: number) => void) | null
+} = { crossing: null, centre: null, fear: 0, boids: null, reach: 0.18, startle: null }
 
 /** Height of each species' lead animal in board units (Animals.tsx), for the photo mode's framing. */
 export const animalHeight = new Map<string, number>()

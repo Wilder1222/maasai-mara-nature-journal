@@ -4,6 +4,7 @@ import { useGame, type Period, type View, type Weather } from '../store/game'
 import { TILE_BY_ID } from '../data/tiles'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
+import { mediaSrc } from '../data/preload'
 import { clockText, PRESET_HOUR, temperature, wrap24 } from '../scene/daylight'
 
 const PERIODS: { id: Period; label: string; Icon: typeof Sun }[] = [
@@ -109,7 +110,7 @@ export function TopBar() {
   return <header className="absolute inset-x-0 top-0 p-4 flex items-start justify-between gap-4 pointer-events-none">
     <button className="card card-btn pl-3 pr-4 py-2.5 flex items-center gap-3 pointer-events-auto text-left"
       onClick={toggleReserve} aria-expanded={reserveOpen} title={reserveOpen ? '收起保护区介绍' : '打开保护区介绍'}>
-      <img src={asset('mara.svg')} alt="" className="w-10 h-10 rounded-xl" />
+      <img src={mediaSrc(asset('mara.svg'))} alt="" className="w-10 h-10 rounded-xl" />
       <div>
         <div className="text-[17px] font-bold tracking-wide">马赛马拉自然志</div>
         <div className="text-[12px] text-ink-soft tracking-wider">3D 实时互动科普沙盘</div>
@@ -208,19 +209,29 @@ export function Toast() {
 }
 
 /**
- * The loading veil: stays up until every model the sandbox opens with is in (World.tsx), with a bar for the share
- * loaded and the step under way.
+ * The loading veil: stays up until everything the sandbox opens with is in (World.tsx: models, pictures and clips,
+ * sound), with a bar for the share loaded and the step under way. Then one click goes in and turns the sound on
+ * (browsers allow sound only after a click).
  */
 export function Veil() {
   const status = useGame(s => s.status)
   const text = useGame(s => s.statusText)
   const k = useGame(s => s.loadProgress)
+  const awaitEnter = useGame(s => s.awaitEnter)
   if (status === 'ready') return null
   const pct = Math.round(k * 100)
   return <div className="absolute inset-0 grid place-items-center bg-ivory/70 backdrop-blur-sm">
     <div className="card px-8 py-6 text-center w-[min(420px,calc(100vw-2rem))]">
       <img src={asset('mara.svg')} alt="" className="w-12 h-12 mx-auto rounded-xl" />
-      {status === 'loading' && <>
+      {status === 'loading' && awaitEnter && <>
+        <div className="mt-3 font-bold">沙盘已就绪</div>
+        <div className="mt-1 text-ink-soft text-[13px]">模型、图片、短片和声音都已加载完成</div>
+        <button data-enter className="btn mt-4 pointer-events-auto" autoFocus
+          onClick={() => { sfx.unlock(); useGame.getState().enter() }}>
+          <Volume2 size={17} />进入沙盘
+        </button>
+      </>}
+      {status === 'loading' && !awaitEnter && <>
         <div className="mt-3 font-bold">正在铺开马赛马拉沙盘…</div>
         <div className="mt-4 h-2.5 rounded-full bg-ink/10 overflow-hidden" role="progressbar" aria-label="加载进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
           <div className="h-full rounded-full bg-gradient-to-r from-olive to-clay transition-[width] duration-300 ease-out" style={{ width: `${Math.max(3, pct)}%` }} />

@@ -156,7 +156,61 @@ export class Terrain {
     for (const o of this.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + r) ** 2) return false
     return true
   }
+
+  private road_ = new Float32Array(0)
+
+  /**
+   * The ground the jeep's body sweeps along the road: its box (half sizes hx, hz) is put at every point of the
+   * road, turned along it, and each cell keeps its distance to the nearest box (up to ROAD_REACH). Animals keep
+   * out of it, so they never stand where the jeep drives or parks.
+   */
+  addRoad(pts: THREE.Vector3[], hx: number, hz: number, stops: THREE.Vector3[] = []) {
+    const W = this.W, H = this.H, R = ROAD_REACH
+    this.road_ = new Float32Array(W * H).fill(R)
+    if (!W || pts.length < 2) return
+    const ext = Math.hypot(hx, hz) + R
+    // At a stop the jeep may turn round to drive back: the whole circle its corners sweep.
+    for (const p of stops) {
+      const i0 = Math.max(0, Math.floor((p.x - ext - this.x0) / STEP)), i1 = Math.min(W - 1, Math.ceil((p.x + ext - this.x0) / STEP))
+      const j0 = Math.max(0, Math.floor((p.z - ext - this.z0) / STEP)), j1 = Math.min(H - 1, Math.ceil((p.z + ext - this.z0) / STEP))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const d = Math.hypot(this.x0 + (i + 0.5) * STEP - p.x, this.z0 + (j + 0.5) * STEP - p.z) - Math.hypot(hx, hz)
+        const k = j * W + i
+        if (d < this.road_[k]) this.road_[k] = d
+      }
+    }
+    for (let n = 0; n < pts.length; n += 2) {
+      const p = pts[n], a = pts[Math.max(0, n - 2)], b = pts[Math.min(pts.length - 1, n + 2)]
+      const yaw = Math.atan2(b.x - a.x, b.z - a.z), c = Math.cos(yaw), s = Math.sin(yaw)
+      const i0 = Math.max(0, Math.floor((p.x - ext - this.x0) / STEP)), i1 = Math.min(W - 1, Math.ceil((p.x + ext - this.x0) / STEP))
+      const j0 = Math.max(0, Math.floor((p.z - ext - this.z0) / STEP)), j1 = Math.min(H - 1, Math.ceil((p.z + ext - this.z0) / STEP))
+      for (let j = j0; j <= j1; j++) {
+        const dz = this.z0 + (j + 0.5) * STEP - p.z
+        for (let i = i0; i <= i1; i++) {
+          const dx = this.x0 + (i + 0.5) * STEP - p.x
+          const qx = Math.abs(dx * c - dz * s) - hx, qz = Math.abs(dx * s + dz * c) - hz
+          const ox = qx > 0 ? qx : 0, oz = qz > 0 ? qz : 0
+          const d = Math.sqrt(ox * ox + oz * oz) + Math.min(Math.max(qx, qz), 0)
+          const k = j * W + i
+          if (d < this.road_[k]) this.road_[k] = d
+        }
+      }
+    }
+  }
+
+  /** Distance from (x, z) to the ground the jeep drives over (negative on it), at most ROAD_REACH. */
+  roadGap(x: number, z: number) {
+    if (!this.road_.length) return ROAD_REACH
+    const fx = (x - this.x0) / STEP - 0.5, fz = (z - this.z0) / STEP - 0.5
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j
+    if (i < 0 || j < 0 || i + 1 >= this.W || j + 1 >= this.H) return ROAD_REACH
+    const D = this.road_, k = j * this.W + i
+    return (D[k] * (1 - u) + D[k + 1] * u) * (1 - v) + (D[k + this.W] * (1 - u) + D[k + this.W + 1] * u) * v
+  }
 }
+
+/** How far from the jeep's path the road map measures (board units); beyond it everything is clear. */
+const ROAD_REACH = 1.2
 
 /** The pieces that hang on the tile roots (props, trees, rocks, tents ...), for Terrain.addObstacles. */
 export function tilePieces(root: THREE.Object3D) {

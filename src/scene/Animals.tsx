@@ -6,12 +6,13 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { SPECIES, SPECIES_BY_ID, type SpeciesId } from '../data/species'
 import type { Diorama, Spot } from './parse'
-import { afterFirstScreen, animalHeight, animalProbes, animalTaps, animalWhere, disposeObject, gltfLoader, spawnEffect } from './runtime'
+import { afterFirstScreen, animalHeight, animalProbes, animalTaps, animalWhere, bodies, disposeObject, footGap, gltfLoader, jeepGap, spawnEffect } from './runtime'
 import type { Terrain } from './terrain'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
 import { asset } from '../asset'
 import { ROUTE_ORDER, type TileId } from '../data/tiles'
+import { mediaSrc } from '../data/preload'
 
 /** Model height in board units (the jeep is ~0.6 tall). */
 const HEIGHT: Record<SpeciesId, number> = {
@@ -56,7 +57,25 @@ interface Instance {
   backing: boolean
   /** Roaming: where it is walking to, how long it rests first, and its spot's height above the ground. */
   roam: { target: THREE.Vector3 | null; wait: number; lift: number }
+  /** Footprint on the ground (length along the heading, width), from the model's box; keeps it off the jeep. */
+  foot: Foot
+  /** The reaction under way, fitted so it stays clear of the jeep: distance scale, mirrored (-1) or not. */
+  fit: { scale: number; flip: number }
+  /** Last pose of the reaction that was clear of the jeep, and how clear (the frame guard goes back to it). */
+  safe: { x: number; y: number; z: number; ry: number; room: number }
 }
+
+/** Room kept between an animal and the jeep's path or body (board units): a gap you can see, not a touch. */
+const PAD = 0.12
+export interface Foot { len: number; wid: number }
+
+/** How far an animal's footprint at (x, z), heading yaw, is from the road the jeep drives on and from the jeep. */
+export function jeepRoom(t: Terrain, x: number, z: number, yaw: number, f: Foot) {
+  return footGap(x, z, yaw, f.len, f.wid, (cx, cz) => Math.min(t.roadGap(cx, cz), jeepGap(cx, cz)))
+}
+
+/** A step is fine when it ends clear of the jeep, or further from it than before (on its way out). */
+export const roomOk = (next: number, now: number) => next >= PAD || next > now + 1e-4
 
 /** Roaming: walking speed (units/s) and how far from its spot (units) each species wanders; the hippo keeps to the water. */
 const ROAM: Record<SpeciesId, { speed: number; range: number; water?: boolean }> = {
@@ -81,8 +100,10 @@ function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number
   home.rotation.y = spot.yaw
   const pivot = new THREE.Group()
   home.add(pivot)
+  const h = HEIGHT[id] * spot.scale
   const inst: Instance = { home, pivot, model: new THREE.Group(), mixer: null, actions: {}, phase, current: null, backing: false,
-    roam: { target: null, wait: 2 + phase * 9, lift: 0 } }
+    roam: { target: null, wait: 2 + phase * 9, lift: 0 }, foot: { len: h * 1.3, wid: h * 0.55 },
+    fit: { scale: 1, flip: 1 }, safe: { x: 0, y: 0, z: 0, ry: 0, room: Infinity } }
   if (src) {
     const model = cloneSkinned(src.scene)
     // Skinned bounds are computed through the bones, so their world matrices must be current.
@@ -90,6 +111,7 @@ function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number
     const box = new THREE.Box3().setFromObject(model)
     const size = box.getSize(new THREE.Vector3())
     const k = (HEIGHT[id] * spot.scale) / Math.max(0.001, size.y)
+    inst.foot = { len: Math.max(size.x, size.z) * k, wid: Math.min(size.x, size.z) * k }
     model.scale.multiplyScalar(k)
     const c = box.getCenter(new THREE.Vector3())
     model.position.set(-c.x * k, -box.min.y * k, -c.z * k)
@@ -215,8 +237,10 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
     return () => { instances.forEach(i => { group.remove(i.home); i.mixer?.stopAllAction() }); animalWhere.delete(id); animalHeight.delete(id) }
   }, [group, instances, id])
   // Each spot's height above the terrain is kept while roaming (the hippo stands deeper than the bed's top).
+  // A spot the export put on or by the jeep's road moves to the nearest clear place first.
   useEffect(() => {
     if (!terrain) return
+    instances.forEach(i => clearSpot(terrain, i, id, !!ROAM[id].water, HEIGHT[id] * spot.scale * 0.35))
     instances.forEach(i => {
       const g = terrain.height(i.home.position.x, i.home.position.z)
       i.roam.lift = g === null ? 0 : THREE.MathUtils.clamp(i.home.position.y - g, -0.3, 0.3)
@@ -237,6 +261,11 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
     f.dur = move.motion === 'none' && clip ? THREE.MathUtils.clamp(clip.duration, 1.5, 4.5) : move.duration
     // A reaction starts where the animal stands: it stops roaming first.
     instances.forEach(i => { i.roam.target = null })
+    // Fitted to the jeep: shorter (or the other way round) if the full move would run into it or onto its road.
+    instances.forEach((i, j) => {
+      i.fit = terrain && (j === 0 || move.herd) ? fitMove(terrain, i, j ? { ...move, distance: (move.distance ?? 0) * 0.8 } : move, j ? undefined : perch) : { scale: 1, flip: 1 }
+      i.safe = { x: 0, y: 0, z: 0, ry: 0, room: terrain ? jeepRoom(terrain, i.home.position.x, i.home.position.z, i.home.rotation.y, i.foot) : Infinity }
+    })
     playOnce(lead, move.clip, move.loop)
     if (move.herd) instances.slice(1).forEach(i => playOnce(i, move.clip, move.loop))
     lead.home.updateWorldMatrix(true, false)
@@ -289,7 +318,7 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
         return
       }
       if (j > 0) { ro.wait = 1; return }
-      const tg = pickTarget(t, id, lead.home.position, spot.position, id, r)
+      const tg = pickTarget(t, id, lead.home.position, spot.position, id, r, lead.foot)
       if (!tg) { ro.wait = 2; return }
       ro.target = tg
       instances.slice(1).forEach((m, k) => {
@@ -297,10 +326,33 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
         const off = tmp.w.copy(m.home.position).sub(lead.home.position)
         if (off.length() > 1.2) off.setLength(1.2)
         const x = tg.x + off.x * 0.85, z = tg.z + off.z * 0.85
-        if (walkable(t, id, m.home.position.x, m.home.position.z, x, z, water, r)) { m.roam.target = new THREE.Vector3(x, 0, z); m.roam.wait = 0.3 * (k + 1) }
+        if (walkable(t, id, m.home.position.x, m.home.position.z, x, z, water, r, m.foot)) { m.roam.target = new THREE.Vector3(x, 0, z); m.roam.wait = 0.3 * (k + 1) }
       })
     })
   }
+
+  /**
+   * Frame guard for reactions (the jeep may drive up while one runs): a pose less clear of the jeep than the start
+   * (or than PAD) is not taken; the animal holds its last clear pose instead.
+   */
+  const guard = (inst: Instance) => {
+    if (!terrain) return
+    const [x, z, yaw] = pivotPose(inst), sf = inst.safe, p = inst.pivot
+    if (jeepRoom(terrain, x, z, yaw, inst.foot) >= Math.min(PAD, sf.room) - 1e-4) { sf.x = p.position.x; sf.y = p.position.y; sf.z = p.position.z; sf.ry = p.rotation.y }
+    else { p.position.set(sf.x, sf.y, sf.z); p.rotation.y = sf.ry }
+  }
+
+  /** The jeep is waiting for this one: if it is only standing or roaming about, it walks out of the way. */
+  const shoo = (inst: Instance, jx: number, jz: number) => {
+    if (!terrain || fsm.current.phase !== 'idle' || look.current) return
+    const h = inst.home
+    const tg = stepAside(terrain, id, h.position, h.rotation.y, jx, jz, !!ROAM[id].water, HEIGHT[id] * spot.scale * 0.35, inst.foot)
+    if (tg) { inst.roam.target = tg; inst.roam.wait = 0 }
+  }
+  useEffect(() => {
+    instances.forEach(i => bodies.set(i.home.name, { o: i.pivot, len: i.foot.len, wid: i.foot.wid, shoo: (x, z) => shoo(i, x, z) }))
+    return () => { instances.forEach(i => bodies.delete(i.home.name)) }
+  })
 
   // Neighbouring zebras turn to look when the giraffe raises the alarm; fire makes them trot off.
   useEffect(() => {
@@ -322,10 +374,12 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
       const lead = instances[0]
       applyMotion(lead, move, k, perch, now, terrain)
       turnBack(lead, move, k)
+      guard(lead)
       if (move.herd) instances.slice(1).forEach((inst, j) => {
         const kj = Math.max(0, k - 0.08 * (j + 1))
         applyMotion(inst, { ...move, distance: (move.distance ?? 0) * 0.8 }, kj, undefined, now, terrain)
         turnBack(inst, move, kj)
+        guard(inst)
       })
       if (id === 'leopard' && move.motion === 'perch' && perch && Math.abs(k - 0.35) < dt / f.dur) {
         spawnEffect({ kind: 'eyes', position: perch.position.clone().setY(perch.position.y + 0.1), duration: 2.6 })
@@ -368,7 +422,7 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
     {/* The v1 photo pin, now only if the animal's model failed to load (none shows while it is on its way). */}
     {!src && failed && <Html position={[spot.position.x, spot.position.y + Math.max(0.35, h * 0.75), spot.position.z]} center distanceFactor={9} zIndexRange={[20, 0]}>
       <button className="animal-pin" onClick={tap} title={species.name}>
-        <img src={species.art} alt="" />
+        <img src={mediaSrc(species.art)} alt="" />
         <span>{species.name}</span>
       </button>
     </Html>}
@@ -379,7 +433,8 @@ const FOLLOW = new THREE.Vector3()
 
 function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefined, now: number, terrain: Terrain | null) {
   const p = inst.pivot
-  const d = move.distance ?? 0
+  // fitMove shortened it (or turned the circle round) if the full move would reach the jeep.
+  const d = (move.distance ?? 0) * inst.fit.scale, flip = inst.fit.flip
   const e = Math.sin(Math.PI * Math.min(1, k))
   // Out and back: fast out to the turning point, then an eased walk back that settles at home.
   const out = k < 0.5 ? e : 1 - ease((k - 0.5) * 2)
@@ -390,12 +445,13 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
     case 'dive': p.position.y = -0.18 * Math.sin(Math.PI * Math.min(1, k * 1.2)); break
     case 'circle': case 'sprint': {
       const a = ease(k) * Math.PI * 2
-      p.position.set(Math.sin(a) * d, move.motion === 'circle' ? Math.abs(Math.sin(now * 16)) * 0.03 : 0, (1 - Math.cos(a)) * d * 0.8)
-      p.rotation.y = a
+      p.position.set(Math.sin(a) * d * flip, move.motion === 'circle' ? Math.abs(Math.sin(now * 16)) * 0.03 : 0, (1 - Math.cos(a)) * d * 0.8)
+      p.rotation.y = a * flip
       break
     }
     case 'hop': case 'perch': {
-      if (!perch) { p.position.y = 0.12 * e; break }
+      // No leap at all when the way to the perch is blocked by the jeep: a hop on the spot.
+      if (!perch || inst.fit.scale < 1) { p.position.y = 0.12 * e; break }
       const local = inst.home.worldToLocal(perch.position.clone())
       const up = k < 0.2 ? ease(k / 0.2) : k > 0.8 ? ease((1 - k) / 0.2) : 1
       p.position.set(local.x * up, local.y * up + Math.sin(Math.PI * Math.min(1, k / 0.2)) * 0.2 * (k < 0.2 ? 1 : 0), local.z * up)
@@ -414,31 +470,119 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
 
 const RING: [number, number][] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]
 
-/** A straight walk from a to b that stays on the plate, on dry land (in water for the hippo), off props and cliffs. */
-export function walkable(t: Terrain, tile: string, ax: number, az: number, bx: number, bz: number, water: boolean, r: number) {
+/**
+ * A straight walk from a to b that stays on the plate, on dry land (in water for the hippo), off props and cliffs.
+ * With a footprint it also keeps off the jeep's road (an animal standing on it may only walk away from it).
+ */
+export function walkable(t: Terrain, tile: string, ax: number, az: number, bx: number, bz: number, water: boolean, r: number, foot?: Foot) {
   const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.08))
-  let prev = t.height(ax, az)
+  const yaw = Math.atan2(bx - ax, bz - az)
+  let prev = t.height(ax, az), room = foot ? jeepRoom(t, ax, az, yaw, foot) : 0
   for (let i = 1; i <= n; i++) {
     const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n
     const y = t.height(x, z)
     if (y === null || prev === null || Math.abs(y - prev) > 0.05) return false
     for (const [ox, oz] of RING) if (t.tileAt(x + ox * r, z + oz * r) !== tile || t.waterAt(x + ox * r, z + oz * r) !== water) return false
     if (!t.free(x, z, r * 0.6)) return false
+    if (foot) { const k = jeepRoom(t, x, z, yaw, foot); if (!roomOk(k, room)) return false; room = k }
     prev = y
   }
   return true
 }
 
 /** A random walk target 0.4-1.7 units away, within the species' range of its spot and walkable all the way. */
-function pickTarget(t: Terrain, tile: string, from: THREE.Vector3, anchor: THREE.Vector3, id: SpeciesId, r: number) {
+function pickTarget(t: Terrain, tile: string, from: THREE.Vector3, anchor: THREE.Vector3, id: SpeciesId, r: number, foot: Foot) {
   const cfg = ROAM[id]
   for (let n = 0; n < 10; n++) {
     const a = Math.random() * Math.PI * 2, d = 0.4 + Math.random() * 1.3
     const x = from.x + Math.sin(a) * d, z = from.z + Math.cos(a) * d
     if ((x - anchor.x) ** 2 + (z - anchor.z) ** 2 > cfg.range ** 2) continue
-    if (walkable(t, tile, from.x, from.z, x, z, !!cfg.water, r)) return new THREE.Vector3(x, 0, z)
+    if (walkable(t, tile, from.x, from.z, x, z, !!cfg.water, r, foot)) return new THREE.Vector3(x, 0, z)
   }
   return null
+}
+
+/**
+ * Spots from the export that lie on the jeep's road (or so close that the jeep would touch the animal): the
+ * animal starts at the nearest clear place on its own plate instead, same heading, same height above the ground.
+ */
+function clearSpot(t: Terrain, inst: Instance, tile: string, water: boolean, r: number) {
+  const h = inst.home, yaw = h.rotation.y
+  const road = (x: number, z: number) => footGap(x, z, yaw, inst.foot.len, inst.foot.wid, (cx, cz) => t.roadGap(cx, cz))
+  if (road(h.position.x, h.position.z) >= PAD + 0.02) return
+  const ground = t.height(h.position.x, h.position.z)
+  for (let d = 0.05; d <= 1.5; d += 0.05) for (let n = 0; n < 24; n++) {
+    const a = (n / 24) * Math.PI * 2, x = h.position.x + Math.sin(a) * d, z = h.position.z + Math.cos(a) * d
+    if (t.tileAt(x, z) !== tile || t.waterAt(x, z) !== water || !t.free(x, z, r * 0.6) || road(x, z) < PAD + 0.04) continue
+    const y = t.height(x, z)
+    if (y === null) continue
+    h.position.set(x, y + (ground === null ? 0 : h.position.y - ground), z)
+    return
+  }
+}
+
+/**
+ * Asked by the jeep (it is waiting on the road): a walk away from it, to the clearest of a few places 0.3-1.1 units
+ * off, roughly away from the jeep. Null when no walk gets clearer.
+ */
+function stepAside(t: Terrain, tile: string, from: THREE.Vector3, yaw: number, jx: number, jz: number, water: boolean, r: number, foot: Foot) {
+  const away = Math.atan2(from.x - jx, from.z - jz)
+  let best: THREE.Vector3 | null = null, bestRoom = jeepRoom(t, from.x, from.z, yaw, foot) + 0.04
+  for (let n = 0; n < 16; n++) {
+    const a = away + (Math.random() - 0.5) * Math.PI * 1.3, d = 0.3 + Math.random() * 0.8
+    const x = from.x + Math.sin(a) * d, z = from.z + Math.cos(a) * d
+    const room = jeepRoom(t, x, z, a, foot)
+    if (room <= bestRoom || !walkable(t, tile, from.x, from.z, x, z, water, r, foot)) continue
+    best = new THREE.Vector3(x, 0, z); bestRoom = room
+  }
+  return best
+}
+
+/**
+ * Where a reaction puts the animal at progress k, in its home's frame: x, z of the pivot and its turn. `scale`
+ * shortens the distance, `flip` (-1) runs a circle the other way round. Same shapes as applyMotion.
+ */
+function moveAt(move: Move, k: number, scale: number, flip: number, perch: THREE.Vector3 | null): [number, number, number] {
+  const d = (move.distance ?? 0) * scale
+  const e = Math.sin(Math.PI * Math.min(1, k)), out = k < 0.5 ? e : 1 - ease((k - 0.5) * 2)
+  switch (move.motion) {
+    case 'charge': case 'step': return [0, d * out, 0]
+    case 'circle': case 'sprint': { const a = ease(k) * Math.PI * 2; return [Math.sin(a) * d * flip, (1 - Math.cos(a)) * d * 0.8, a * flip] }
+    case 'hop': case 'perch': {
+      if (!perch || scale < 1) return [0, 0, 0]
+      const up = k < 0.2 ? ease(k / 0.2) : k > 0.8 ? ease((1 - k) / 0.2) : 1
+      return [perch.x * up, perch.z * up, 0]
+    }
+    default: return [0, 0, 0]
+  }
+}
+
+/**
+ * Fits a reaction to where the jeep is: the longest of the full distance, 3/4, 1/2, 3/10 (and for a circle either
+ * way round) whose whole path keeps the footprint clear of the road and the jeep (or no less clear than at the
+ * start, for an animal that stands near it already). A mock charge that stops short of the car.
+ */
+function fitMove(t: Terrain, inst: Instance, move: Move, perch: Spot | undefined) {
+  const h = inst.home, yaw = h.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw)
+  const local = perch && (move.motion === 'hop' || move.motion === 'perch') ? h.worldToLocal(perch.position.clone()) : null
+  const room0 = jeepRoom(t, h.position.x, h.position.z, yaw, inst.foot)
+  const need = Math.min(PAD, room0)
+  const turns = move.motion === 'circle' || move.motion === 'sprint' ? [1, -1] : [1]
+  for (const scale of [1, 0.75, 0.5, 0.3]) for (const flip of turns) {
+    let ok = true
+    for (let k = 0.04; k <= 1 && ok; k += 0.04) {
+      const [x, z, turn] = moveAt(move, k, scale, flip, local)
+      ok = jeepRoom(t, h.position.x + x * c + z * s, h.position.z - x * s + z * c, yaw + turn, inst.foot) >= need
+    }
+    if (ok) return { scale, flip }
+  }
+  return { scale: 0, flip: 1 }
+}
+
+/** The pivot's ground position and heading in the world (home turns round +Y only). */
+function pivotPose(inst: Instance): [number, number, number] {
+  const h = inst.home, p = inst.pivot.position, c = Math.cos(h.rotation.y), s = Math.sin(h.rotation.y)
+  return [h.position.x + p.x * c + p.z * s, h.position.z - p.x * s + p.z * c, h.rotation.y + inst.pivot.rotation.y]
 }
 
 /**
@@ -451,10 +595,13 @@ function stepRoam(inst: Instance, t: Terrain, tile: string, id: SpeciesId, r: nu
   if (dist < 0.05) return true
   let turn = Math.atan2(dx, dz) - h.rotation.y
   turn = Math.atan2(Math.sin(turn), Math.cos(turn))
-  h.rotation.y += turn * (1 - Math.exp(-dt * 3))
+  const yaw0 = h.rotation.y, yaw = yaw0 + turn * (1 - Math.exp(-dt * 3))
   const s = Math.min(dist, ROAM[id].speed * dt * Math.max(0, Math.cos(turn)))
-  const nx = h.position.x + Math.sin(h.rotation.y) * s, nz = h.position.z + Math.cos(h.rotation.y) * s
+  const nx = h.position.x + Math.sin(yaw) * s, nz = h.position.z + Math.cos(yaw) * s
   if (t.tileAt(nx, nz) !== tile || t.waterAt(nx, nz) !== !!ROAM[id].water || !t.free(nx, nz, r * 0.5)) return true
+  // Not onto the road or into the jeep (the jeep may have come since the walk was planned): stop and rest.
+  if (!roomOk(jeepRoom(t, nx, nz, yaw, inst.foot), jeepRoom(t, h.position.x, h.position.z, yaw0, inst.foot))) return true
+  h.rotation.y = yaw
   h.position.x = nx; h.position.z = nz
   const y = t.height(nx, nz)
   if (y !== null) h.position.y += (y + inst.roam.lift - h.position.y) * (1 - Math.exp(-dt * 12))

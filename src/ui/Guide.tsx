@@ -2,6 +2,7 @@ import { Check, MapPin, Navigation } from 'lucide-react'
 import { ROUTE_ORDER, TILE_BY_ID } from '../data/tiles'
 import { useGame } from '../store/game'
 import { sfx } from '../audio/sound'
+import { mediaSrc } from '../data/preload'
 
 export function GuideRail() {
   const at = useGame(s => s.at)
@@ -24,7 +25,7 @@ export function GuideRail() {
             className={`w-full flex items-center gap-2.5 p-1.5 rounded-xl text-left transition-colors ${here ? 'bg-olive-deep text-paper' : going ? 'bg-clay/20' : 'hover:bg-clay/12'}`}
             aria-current={here ? 'location' : undefined}>
             <span className="relative shrink-0">
-              <img src={t.art} alt="" className="w-11 h-11 rounded-lg object-cover" />
+              <img src={mediaSrc(t.art)} alt="" className="w-11 h-11 rounded-lg object-cover" />
               <span className={`absolute -left-1.5 -top-1.5 w-5 h-5 rounded-full grid place-items-center text-[10px] font-bold ${here ? 'bg-clay text-paper' : 'bg-paper text-ink border border-clay/40'}`}>{i + 1}</span>
             </span>
             <span className="min-w-0 flex-1">
