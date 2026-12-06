@@ -76,6 +76,21 @@ const CROC_SINK = 0.14
 /** Far mesh under LOD_IN px of height, near mesh again over LOD_OUT px. */
 const LOD_IN = 36
 const LOD_OUT = 44
+/**
+ * Where the photographer's feet stand in the jeep body's frame while she rides in the roof hatch. The hatch is a
+ * slot 28 cm across and 12 cm front to back at z -0.27..-0.15 in a roof 2 cm thick at y 0.58-0.60; the cabin floor
+ * under it is at 0.225. She is 16 cm deep at the chest (the camera), 7-8 cm at the neck. So she stands on the floor
+ * (feet at 0.24) and the roof meets her at the neck: head, hat and shoulder tops above it, clear of the rim by
+ * 1.3 cm front and back and 1 cm up and down (measured 12-06 over a drive, idle and calm clips, a honk). Feet at
+ * 0.3 and 20 mm further back (before) put the camera through the roof's front edge and her back through its rear
+ * one. The hips-up stance that also clears the rim (feet at 0.43) leaves her feet 20 cm over the floor, in sight
+ * through the open back. ?debug&hatch=y,z to try others.
+ */
+const HATCH = (() => {
+  const q = new URLSearchParams(location.search)
+  const [y, z] = q.has('debug') && q.get('hatch') ? q.get('hatch')!.split(',').map(Number) : []
+  return { x: 0, y: Number.isFinite(y) ? y : 0.24, z: Number.isFinite(z) ? z : -0.183 }
+})()
 
 interface Creature {
   id: ExtraId
@@ -217,6 +232,12 @@ class ExtrasWorld {
   private crewState: 'hidden' | 'wait' | 'out' | 'none' = 'hidden'
   private crewT = 0
   private crewPoi: THREE.Vector3 | null = null
+  /** The photographer stands in the roof hatch (placed by ride(), after the jeep has moved this frame). */
+  private riding = false
+  private rideM = new THREE.Matrix4()
+  private rideInv = new THREE.Matrix4()
+  private rideS = new THREE.Vector3()
+  private hatch = new THREE.Matrix4().makeTranslation(HATCH.x, HATCH.y, HATCH.z)
   private rnd = seeded(11)
 
   constructor(srcs: Partial<Record<ExtraId, GLTF>>, private d: Diorama, private route: Route, private t: Terrain) {
@@ -560,7 +581,8 @@ class ExtrasWorld {
         const f = i ? -0.12 : 0.08
         const dx = P.x + S.x * 0.2 * side + F.x * f, dz = P.z + S.z * 0.2 * side + F.z * f
         c.root.position.set(dx, this.t.height(dx, dz) ?? P.y, dz)
-        c.root.rotation.y = Math.atan2(goal.x - dx, goal.z - dz)
+        // Upright again (in the hatch she leans with the jeep).
+        c.root.rotation.set(0, Math.atan2(goal.x - dx, goal.z - dz), 0)
         c.target = goal
         c.wait = 0
         c.root.visible = true
@@ -580,23 +602,24 @@ class ExtrasWorld {
         this.crew.forEach(c => { c.root.visible = false; c.target = null })
         this.crewState = 'hidden'
       }
-      // On the road the photographer rides standing in the roof hatch (over the back seats, 0.2 behind the
-      // jeep's centre), head and shoulders above the 0.6 roof.
+      // On the road the photographer rides standing in the roof hatch, head and shoulders out (ride() places her).
       const f = this.crew.find(c => c.id === 'explorer_f')
-      if (f && g.status === 'ready') {
-        const P = jeepState.position, F = jeepState.forward, n = Math.hypot(F.x, F.z) || 1
-        f.root.position.set(P.x - (F.x / n) * 0.2, P.y + 0.3, P.z - (F.z / n) * 0.2)
-        f.root.rotation.y = Math.atan2(F.x, F.z)
+      this.riding = !!f && g.status === 'ready'
+      if (f && this.riding) {
         f.root.visible = true
         if (f.current !== 'idle' && f.current !== 'calm') play(f, 'idle', { fade: 0.2 })
       }
       return
     }
     if (this.crewState === 'hidden') { this.crewState = 'wait'; this.crewT = 0 }
+    // No room to get out at this stop: she stays in the hatch.
     if (this.crewState === 'none') return
     this.crewT += dt
     if (this.crewState === 'wait') {
-      if (this.crewT >= 0.7) this.crewState = this.stepOut(g.at) ? 'out' : 'none'
+      if (this.crewT >= 0.7) {
+        this.crewState = this.stepOut(g.at) ? 'out' : 'none'
+        this.riding = this.crewState === 'none' && this.riding
+      }
       return
     }
     for (const c of this.crew) {
@@ -614,6 +637,21 @@ class ExtrasWorld {
       const y = this.t.height(p.x, p.z)
       if (y !== null) p.y = y
     }
+  }
+
+  /**
+   * The photographer in the roof hatch rides on the jeep's body (its bounce, sway and the honk's shake included):
+   * her root is the body's frame times HATCH. Runs after the jeep has moved this frame (useFrame priority 0.5 in
+   * Extras below); placed from jeepState before, she trailed the jeep by a frame (up to 4 cm at full speed) and
+   * swayed out of step with it, so her chest and camera went through the roof.
+   */
+  ride(body: THREE.Object3D | undefined) {
+    const f = this.crew.find(c => c.id === 'explorer_f')
+    if (!this.riding || !f || !body) return
+    body.updateWorldMatrix(true, false)
+    this.rideM.multiplyMatrices(body.matrixWorld, this.hatch)
+    if (f.root.parent) this.rideM.premultiply(this.rideInv.copy(f.root.parent.matrixWorld).invert())
+    this.rideM.decompose(f.root.position, f.root.quaternion, this.rideS)
   }
 
   // -------------------------------------------------------------------------------------------------- shared
@@ -777,5 +815,12 @@ export function Extras({ diorama, route, terrain, urls }: { diorama: Diorama; ro
     if (!world || !group.visible) return
     world.update(Math.min(rawDt, 0.05), state.camera as THREE.PerspectiveCamera, state.size.height)
   })
+  // After every priority-0 callback (the jeep's drive included), before PostFX renders at priority 1.
+  const jeepBody = useMemo(() => ({ o: undefined as THREE.Object3D | undefined }), [])
+  useFrame(() => {
+    if (!world || !group.visible) return
+    if (!jeepBody.o?.parent) jeepBody.o = scene.getObjectByName('jeep_body')
+    world.ride(jeepBody.o)
+  }, 0.5)
   return <primitive object={group} />
 }

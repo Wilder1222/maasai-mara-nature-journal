@@ -122,8 +122,9 @@ export function Jeep({ route, model: authored }: { route: Route; model: THREE.Ob
     }
   })
 
+  // jeep_body: the model with its bounce and sway; the photographer in the roof hatch rides on it (Extras.tsx).
   return <group ref={group} name="jeep_root">
-    <group ref={body}>
+    <group ref={body} name="jeep_body">
       {model ? <primitive object={model} /> : <mesh position-y={0.18} castShadow><capsuleGeometry args={[0.13, 0.36, 6, 12]} /><meshStandardMaterial color="#a89b67" /></mesh>}
     </group>
     <JeepLights />
