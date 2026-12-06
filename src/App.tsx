@@ -38,6 +38,12 @@ export default function App() {
   const modal = useGame(s => s.modal)
   const photo = useGame(s => s.photo)
   useEffect(() => { countPhotos().then(n => useGame.getState().setAlbumCount(n)) }, [])
+  // Browsers allow sound only after the visitor's first click, tap or key press: the sound starts there.
+  useEffect(() => {
+    const key = () => sfx.unlock()
+    window.addEventListener('keydown', key, { once: true })
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   return <main className="relative w-full h-full" onPointerDown={() => sfx.unlock()}>
     <Canvas
       shadows

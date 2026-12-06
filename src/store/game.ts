@@ -43,9 +43,6 @@ interface GameState {
   loadProgress: number
   /** The board (stage 1) is built and warm behind the veil: the other loads may start (runtime.afterFirstScreen). */
   boardUp: boolean
-  /** All in; the veil waits for the click (进入沙盘) that may start the sound. `entered`: it came. */
-  awaitEnter: boolean
-  entered: boolean
   at: TileId
   dest: TileId | null
   view: View
@@ -84,7 +81,6 @@ interface GameState {
   zoom: { delta: number; tick: number }
 
   setStatus: (status: GameState['status'], text?: string) => void
-  enter: () => void
   travelTo: (id: TileId) => void
   arrive: (id: TileId) => void
   setView: (v: View) => void
@@ -127,8 +123,6 @@ export const useGame = create<GameState>((set, get) => ({
   statusText: '',
   loadProgress: 0,
   boardUp: false,
-  awaitEnter: false,
-  entered: false,
   at: 'camp',
   dest: null,
   view: 'orbit',
@@ -155,8 +149,7 @@ export const useGame = create<GameState>((set, get) => ({
   shake: 0,
   zoom: { delta: 0, tick: 0 },
 
-  setStatus: (status, text = '') => set({ status, statusText: text, ...(status === 'ready' ? { awaitEnter: false } : {}) }),
-  enter: () => set({ entered: true }),
+  setStatus: (status, text = '') => set({ status, statusText: text }),
   travelTo: id => {
     const { at, dest } = get()
     if (dest === id) return

@@ -22,9 +22,6 @@ import { sfx } from '../audio/sound'
 import { isTileId, type TileId } from '../data/tiles'
 import { expectMedia, loadMedia } from '../data/preload'
 
-/** Automated runs (?debug) go in without the click that starts the sound; ?debug&enter asks for it as for anyone. */
-const AUTO_ENTER = (() => { const q = new URLSearchParams(location.search); return q.has('debug') && !q.has('enter') })()
-
 export interface WorldData {
   diorama: Diorama
   route: Route
@@ -77,7 +74,7 @@ export function useWorld() {
     // The veil's bar: every model the sandbox opens with (all but the migration herd's, which waits for its button),
     // the cards' pictures and clips, and the sound.
     const bar = () => {
-      if (!alive || useGame.getState().status !== 'loading' || useGame.getState().awaitEnter) return
+      if (!alive || useGame.getState().status !== 'loading') return
       const g = useGame.getState()
       const text = !g.boardUp ? '铺开沙盘…' : !loadMeter.complete('models') ? '请动物们入场…' : !loadMeter.complete('media') ? '准备图片和短片…'
         : !loadMeter.complete('sound') ? '准备声音…' : '准备着色器…'
@@ -402,9 +399,9 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
   }, [data.stage, data.grass, gl, scene, get])
   // The veil lifts once everything the sandbox opens with is in: the board warm (the other loads start then), every
   // listed model, picture and clip loaded and the sound ready, stage 2 and the P2 creatures compiled, the ten animals
-  // placed; then a few calm frames, then the click that turns the sound on.
+  // placed; then a few calm frames.
   // A load that never finishes holds it at most 20 s after the last model arrived.
-  const gate = useRef({ phase: 'board' as 'board' | 'rest' | 'final' | 'enter' | 'done', since: 0, frames: 0, calm: 0 })
+  const gate = useRef({ phase: 'board' as 'board' | 'rest' | 'final' | 'done', since: 0, frames: 0, calm: 0 })
   useFrame((_, dt) => {
     const w = warm.current, g = gate.current
     if (g.phase === 'board') {
@@ -426,15 +423,9 @@ export function World({ data, children }: { data: WorldData; children?: ReactNod
     if (g.phase === 'final') {
       g.frames++
       g.calm = dt < 0.05 ? g.calm + 1 : 0
-      if (g.calm >= 6 || g.frames > 300) { g.phase = 'enter'; useGame.setState({ loadProgress: 1, statusText: '全部就绪' }) }
-      return
-    }
-    // All in. Browsers start sound only after a click, so the veil asks for one (进入沙盘) unless the sound already
-    // plays (a click while it loaded). ?debug (automated runs) goes straight in, as before; ?debug&enter asks too.
-    if (g.phase === 'enter') {
-      const st = useGame.getState()
-      if (st.entered || sfx.running() || AUTO_ENTER) { g.phase = 'done'; st.setStatus('ready') }
-      else if (!st.awaitEnter) useGame.setState({ awaitEnter: true })
+      // All in: the sandbox opens. The sound is ready and starts with the first click or key (browsers allow no
+      // sound before one; App.tsx and sfx.unlock).
+      if (g.calm >= 6 || g.frames > 300) { g.phase = 'done'; useGame.setState({ loadProgress: 1 }); useGame.getState().setStatus('ready') }
     }
   })
 
