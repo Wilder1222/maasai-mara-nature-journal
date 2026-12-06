@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from 'react'
+import { Component, Suspense, useEffect, type ReactNode } from 'react'
 import { Canvas } from '@react-three/fiber'
 import * as THREE from 'three/webgpu'
 import { Experience } from './scene/Experience'
@@ -28,10 +28,22 @@ async function createRenderer(defaults: { canvas: unknown }) {
     forceWebGL: q.get('renderer') === 'webgl',
     trackTimestamp: q.has('perf'),
   })
-  await renderer.init()
+  // No WebGPU and no WebGL2, or the GPU went away (WebGL context lost, WebGPU device lost): the veil says so and
+  // offers a reload, instead of a page that stays on the loading bar or goes blank.
+  const fail = (why: unknown) => useGame.getState().setStatus('error', String((why as Error)?.message ?? why))
+  renderer.onDeviceLost = (info: { message?: string }) => fail(info?.message ?? 'device lost')
+  try { await renderer.init() } catch (err) { fail(err); throw err }
   // Which GPU block formats the KTX2 textures may be transcoded to (needs the initialised backend).
   ktx2Loader.detectSupport(renderer)
   return renderer
+}
+
+/** A scene that throws while rendering takes only the canvas down: the HUD stays and the veil offers a reload. */
+class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(err: unknown) { useGame.getState().setStatus('error', String((err as Error)?.message ?? err)) }
+  render() { return this.state.failed ? null : this.props.children }
 }
 
 export default function App() {
@@ -45,7 +57,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', key)
   }, [])
   return <main className="relative w-full h-full" onPointerDown={() => sfx.unlock()}>
-    <Canvas
+    <SceneBoundary><Canvas
       shadows
       dpr={[1, 1.75]}
       camera={{ fov: 32, near: 0.1, far: 400, position: [-15.5, 15.5, 22.5] }}
@@ -57,7 +69,7 @@ export default function App() {
       }}
     >
       <Suspense fallback={null}><Experience /></Suspense>
-    </Canvas>
+    </Canvas></SceneBoundary>
     <div className="absolute inset-0 pointer-events-none z-30">
       {/* The photo mode puts the HUD away: only its viewfinder is over the frame. */}
       {photo ? <PhotoOverlay /> : <>

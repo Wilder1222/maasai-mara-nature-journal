@@ -13,7 +13,23 @@
   --font-latin: "Georgia", "Times New Roman", serif;
 }
 
+/*
+ * Xiaomi Browser container. On phones (<= 760 px wide) the host floats its back button (top left) and home /
+ * favourite buttons (top right) over the top of the page, and env(safe-area-inset-top) is 0 there: the HUD starts
+ * below --host-top-safe (src/ui/phone.ts). PAD and PC (> 760 px) have no such buttons.
+ */
+:root {
+  --host-top-safe: calc(clamp(64px, 16.5vw, 76px) + env(safe-area-inset-top, 0px));
+  --safe-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 761px) {
+  :root { --host-top-safe: 0px; }
+}
+
 html, body, #root { height: 100%; margin: 0; }
+/* Dragging the board turns the camera: without this a phone browser takes the drag as a page pan and cancels it. */
+html, body, canvas { touch-action: none; }
+.scroll-pan { touch-action: pan-y; }
 body {
   background: var(--color-ivory);
   color: var(--color-ink);
@@ -121,6 +137,30 @@ body {
 /* Photo mode: the shutter's white blink. */
 @keyframes shutter-flash { from { opacity: .8 } to { opacity: 0 } }
 .shutter-flash { animation: shutter-flash .35s ease-out both; }
+
+/*
+ * Phone layout (<= 760 px; src/ui/phone.ts). The top bar sits below the host buttons, the controls in a dock at
+ * the bottom; cards, toasts and dialogs fit between the two (--top-h and --dock-h are their measured heights).
+ */
+.phone-top { top: var(--host-top-safe); }
+.phone-dock { bottom: var(--safe-bottom); }
+@media (max-width: 760px) {
+  .hud-sheet {
+    left: 12px; right: 12px; width: auto;
+    bottom: calc(var(--safe-bottom) + var(--dock-h, 0px) + 8px);
+    max-height: calc(100% - var(--host-top-safe) - var(--top-h, 0px) - var(--safe-bottom) - var(--dock-h, 0px) - 20px);
+    overflow-y: auto;
+  }
+  .hud-toast { bottom: calc(var(--safe-bottom) + var(--dock-h, 0px) + 12px); }
+  .modal-wrap { padding: calc(var(--host-top-safe) + 8px) 12px var(--safe-bottom); }
+  .modal-box { width: 100%; max-height: 100%; padding: 16px; }
+  .photo-finder { top: var(--host-top-safe); }
+  .photo-top { top: calc(var(--host-top-safe) + 8px); }
+  .photo-meter { top: auto; right: 12px; bottom: calc(var(--safe-bottom) + 112px); }
+  .photo-bottom { bottom: calc(var(--safe-bottom) + 16px); }
+  .photo-result { left: 12px; right: 12px; width: auto; top: calc(var(--host-top-safe) + 48px); bottom: auto; }
+  .photo-result img { max-height: 34vh; object-fit: cover; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .stamp.fresh, .toast, .rise { animation: none; }

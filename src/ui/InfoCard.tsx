@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Award, BookOpen, CloudRain, Droplets, ExternalLink, Flame, Hand, MapPin, Play, Route as RouteIcon, Scissors, Sprout, TreePine, X } from 'lucide-react'
-import { IUCN_COLOR, IUCN_LABEL, iucnUrl, RESERVE, SPECIES_BY_ID, type Iucn, type SpeciesId, type SpeciesRef } from '../data/species'
+import { Award, BookOpen, CloudRain, Droplets, Flame, Hand, MapPin, Play, Route as RouteIcon, Scissors, Sprout, TreePine, X } from 'lucide-react'
+import { IUCN_COLOR, IUCN_LABEL, RESERVE, SPECIES_BY_ID, type Iucn, type SpeciesId } from '../data/species'
 import { ROUTE_ORDER, TILE_BY_ID, type TileId } from '../data/tiles'
 import { useGame, type EcoTopic } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -28,7 +28,8 @@ const ECO: Record<EcoTopic, { title: string; text: string; fix: string; Icon: ty
 function Shell({ children, onClose, fit = false, closeLabel = '关闭' }: { children: React.ReactNode; onClose: () => void; fit?: boolean; closeLabel?: string }) {
   // bottom-[116px]: above the bottom dock's zoom buttons (90 px high, 16 px from the edge); at 76 px the card's
   // lower right corner sat on top of them.
-  return <section className={`card rise absolute left-4 bottom-[116px] pointer-events-auto ${fit
+  // hud-sheet: on phones a sheet between the top bar and the dock, scrolling when the card is taller (index.css).
+  return <section className={`card rise hud-sheet scroll-pan absolute left-4 bottom-[116px] pointer-events-auto ${fit
     ? 'w-[min(360px,calc(100vw-2rem))] overflow-hidden'
     : 'w-[min(400px,calc(100vw-2rem))] max-h-[calc(100vh-250px)] overflow-y-auto scroll-thin'}`}>
     <button className="icon-btn absolute right-2 top-2 z-10 !w-8 !h-8" onClick={onClose} aria-label={closeLabel} title={closeLabel}><X size={16} /></button>
@@ -65,7 +66,7 @@ function SpeciesCard({ id }: { id: SpeciesId }) {
           <div className="text-[12px] text-ink-soft truncate"><i className="font-latin">{s.latin}</i> · {s.english}</div>
         </div>
       </div>
-      <IucnScale iucn={s.iucn} latin={s.latin} />
+      <IucnScale iucn={s.iucn} />
       <div className="mt-2 flex flex-wrap gap-1 text-[11.5px]">
         <span className="chip !py-0.5 !px-2 bg-olive/12 text-olive-deep">{s.temper}</span>
         {s.bigFive && <span className="chip !py-0.5 !px-2 bg-clay/15 text-clay-deep">非洲五霸</span>}
@@ -83,9 +84,9 @@ function SpeciesCard({ id }: { id: SpeciesId }) {
       <div className="perforated mt-2.5 pt-2.5 text-[12.5px] leading-relaxed">
         <span className="font-bold text-clay-deep">科普彩蛋 · {s.effect}　</span>{s.egg}
       </div>
-      <Refs refs={[...s.refs, { label: 'IUCN', hint: 'IUCN 红色名录评估', url: iucnUrl(s.latin) }]} />
+      <Refs refs={[...s.refs, 'IUCN 红色名录']} />
       <div className="mt-2 text-[10.5px] text-ink-soft/80 leading-snug">
-        影像：{s.credit} · {s.location} · <a className="underline" href={s.source} target="_blank" rel="noopener noreferrer">Wikimedia Commons</a> · <a className="underline" href={s.licenseUrl} target="_blank" rel="noopener noreferrer">{s.license}</a>
+        影像：{s.credit} · {s.location} · Wikimedia Commons · {s.license}
       </div>
     </div>
   </div>
@@ -101,26 +102,21 @@ function Fact({ label, value }: { label: string; value: string }) {
 const IUCN_ORDER: Iucn[] = ['CR', 'EN', 'VU', 'NT', 'LC']
 
 // Five-step red-list scale with the species' category raised and labelled.
-function IucnScale({ iucn, latin }: { iucn: Iucn; latin: string }) {
-  return <a className="mt-2 flex items-center gap-2 group" href={iucnUrl(latin)} target="_blank" rel="noopener noreferrer" title="在 IUCN 红色名录查看评估">
+function IucnScale({ iucn }: { iucn: Iucn }) {
+  return <div className="mt-2 flex items-center gap-2" title="IUCN 红色名录评估等级">
     <span className="text-[10.5px] text-ink-soft shrink-0">IUCN 红色名录</span>
     <span className="flex-1 grid grid-cols-5 gap-0.5">
-      {IUCN_ORDER.map(k => <span key={k} className={`h-5 rounded grid place-items-center text-[10.5px] font-semibold transition-opacity ${k === iucn ? 'text-paper' : 'text-paper/90 opacity-35 group-hover:opacity-50'}`} style={{ background: IUCN_COLOR[k] }}>
+      {IUCN_ORDER.map(k => <span key={k} className={`h-5 rounded grid place-items-center text-[10.5px] font-semibold ${k === iucn ? 'text-paper' : 'text-paper/90 opacity-35'}`} style={{ background: IUCN_COLOR[k] }}>
         {k === iucn ? `${IUCN_LABEL[k]} ${k}` : k}
       </span>)}
     </span>
-  </a>
+  </div>
 }
 
-function Refs({ refs }: { refs: SpeciesRef[] }) {
-  return <div className="mt-2.5">
-    <div className="text-[10.5px] text-ink-soft mb-1 flex items-center gap-1"><BookOpen size={11} />百科延伸阅读</div>
-    <div className="flex flex-wrap gap-1">
-      {refs.map(r => <a key={r.label} href={r.url} target="_blank" rel="noopener noreferrer" title={r.hint}
-        className="chip !py-1 !px-2 text-[11.5px] bg-ink/5 text-ink hover:bg-olive/15 hover:text-olive-deep transition-colors">
-        {r.label}<ExternalLink size={11} className="opacity-60" />
-      </a>)}
-    </div>
+// Where the facts come from, by name only: the app opens no outside website (Xiaomi Browser rules).
+function Refs({ refs }: { refs: string[] }) {
+  return <div className="mt-2.5 text-[10.5px] text-ink-soft leading-snug flex items-start gap-1">
+    <BookOpen size={11} className="shrink-0 mt-[2px]" /><span>资料来源：{refs.join(' · ')}</span>
   </div>
 }
 

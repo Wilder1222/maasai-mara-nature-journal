@@ -76,7 +76,7 @@ function startAmbience(night: boolean) {
   wind.connect(lp).connect(wg).connect(out)
   wind.start(); lfo.start()
   const timer = window.setInterval(() => {
-    if (!ctx || useGame.getState().muted) return
+    if (!ctx || useGame.getState().muted || document.hidden) return
     if (night) { for (let i = 0; i < 3; i++) tone('sine', 4200, 4100, 0.05, 0.02, i * 0.09) }
     else if (Math.random() < 0.55) {
       const base = 2200 + Math.random() * 1600
@@ -112,6 +112,13 @@ function weatherBed(w: string) {
   bed.rain.gain.setTargetAtTime(w === 'rain' ? 0.07 : 0, t, 1.2)
   bed.dust.gain.setTargetAtTime(w === 'dust' ? 0.09 : 0, t, 1.2)
 }
+
+// A hidden page (app in the background, screen off) is silent; the sound picks up again when it is back.
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (!ctx) return
+  if (document.hidden) void ctx.suspend()
+  else void ctx.resume()
+})
 
 useGame.subscribe((s, prev) => {
   if (master && s.muted !== prev.muted) master.gain.setTargetAtTime(s.muted ? 0 : 0.8, master.context.currentTime, 0.1)

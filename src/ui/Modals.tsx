@@ -8,8 +8,9 @@ import { sfx } from '../audio/sound'
 import { mediaSrc } from '../data/preload'
 
 export function Frame({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
-  return <div className="absolute inset-0 grid place-items-center bg-ink/25 backdrop-blur-[2px] pointer-events-auto" onClick={onClose}>
-    <div role="dialog" aria-modal="true" aria-label={title} className="card rise w-[min(720px,92vw)] max-h-[88vh] overflow-y-auto scroll-thin p-6 relative" onClick={e => e.stopPropagation()}>
+  // modal-wrap / modal-box: on phones the dialog stays below the host's floating buttons (index.css).
+  return <div className="modal-wrap absolute inset-0 grid place-items-center bg-ink/25 backdrop-blur-[2px] pointer-events-auto" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label={title} className="modal-box scroll-pan card rise w-[min(720px,92vw)] max-h-[88vh] overflow-y-auto scroll-thin p-6 relative" onClick={e => e.stopPropagation()}>
       <button className="icon-btn absolute right-3 top-3" onClick={onClose} aria-label="关闭"><X size={18} /></button>
       {children}
     </div>

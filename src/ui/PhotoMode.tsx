@@ -100,7 +100,8 @@ export function PhotoOverlay() {
   const corner = 'absolute w-10 h-10 border-paper/90'
   return <div className="absolute inset-0 pointer-events-none select-none" aria-label="摄影模式">
     {/* Viewfinder: corners and the third lines. */}
-    <div className="absolute inset-6">
+    {/* photo-*: on phones the viewfinder and its top line stay below the host's floating buttons (index.css). */}
+    <div className="photo-finder absolute inset-6">
       <span className={`${corner} left-0 top-0 border-l-2 border-t-2 rounded-tl-lg`} />
       <span className={`${corner} right-0 top-0 border-r-2 border-t-2 rounded-tr-lg`} />
       <span className={`${corner} left-0 bottom-0 border-l-2 border-b-2 rounded-bl-lg`} />
@@ -122,15 +123,15 @@ export function PhotoOverlay() {
     </div>}
 
     {/* Top: what this is, and the live hints. */}
-    <div className="absolute top-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2">
-      <div className="rounded-full bg-ink/55 text-paper px-4 py-1.5 text-[13px] font-semibold flex items-center gap-2 backdrop-blur-sm">
+    <div className="photo-top absolute top-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2">
+      <div className="rounded-full bg-ink/55 text-paper px-4 py-1.5 text-[13px] font-semibold flex items-center gap-2 backdrop-blur-sm whitespace-nowrap">
         <Camera size={15} />微缩移轴 · 女摄影师的相机
       </div>
       {intro && <div className="rise rounded-xl bg-ink/55 text-paper px-4 py-2 text-[13px] backdrop-blur-sm max-w-[min(520px,86vw)] text-center">
         点动物让它回应、连点 3 下让它发脾气，在那一瞬间按快门。构图和时机决定 1–3 颗星。
       </div>}
     </div>
-    <div className="absolute top-8 right-8 rounded-xl bg-ink/55 text-paper px-3 py-2.5 backdrop-blur-sm flex flex-col gap-1.5">
+    <div className="photo-meter absolute top-8 right-8 rounded-xl bg-ink/55 text-paper px-3 py-2.5 backdrop-blur-sm flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-3 text-[12px] font-semibold"><span>{f.subject ? f.label : '没有对准动物'}</span><Stars n={f.stars} size={14} /></div>
       <Bar label="构图" value={f.comp} />
       <Bar label="时机" value={f.moment} />
@@ -138,18 +139,18 @@ export function PhotoOverlay() {
     </div>
 
     {/* Bottom: way out, shutter, album. */}
-    <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-6 pointer-events-auto">
+    <div className="photo-bottom absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-6 pointer-events-auto">
       <button className="w-12 h-12 rounded-full bg-ink/55 text-paper grid place-items-center backdrop-blur-sm hover:bg-ink/70" onClick={() => { sfx.click(); setPhoto(false) }} aria-label="退出摄影模式（Esc）" title="退出（Esc）"><X size={20} /></button>
       <button className="w-[72px] h-[72px] rounded-full border-4 border-paper bg-paper/25 grid place-items-center hover:bg-paper/40 active:scale-95 transition-transform" onClick={() => void shoot()} aria-label="按快门（空格）" title="快门（空格）">
         <span className="w-[52px] h-[52px] rounded-full bg-paper" />
       </button>
-      <button className="h-12 px-4 rounded-full bg-ink/55 text-paper flex items-center gap-2 backdrop-blur-sm hover:bg-ink/70 text-[13px] font-semibold" onClick={() => { sfx.click(); setModal('album') }} aria-label="打开探险相册">
+      <button className="h-12 px-4 rounded-full bg-ink/55 text-paper flex items-center gap-2 backdrop-blur-sm hover:bg-ink/70 text-[13px] font-semibold whitespace-nowrap" onClick={() => { sfx.click(); setModal('album') }} aria-label="打开探险相册">
         <Images size={18} />相册 <span className="tabular-nums">{albumCount}</span>
       </button>
     </div>
 
     {flash > 0 && <div key={flash} className="absolute inset-0 bg-white shutter-flash" />}
-    {result && <div className="rise absolute right-8 bottom-8 w-[300px] rounded-2xl bg-ink/70 text-paper p-3 backdrop-blur-sm pointer-events-auto" role="status" aria-live="polite">
+    {result && <div className="rise photo-result absolute right-8 bottom-8 w-[300px] rounded-2xl bg-ink/70 text-paper p-3 backdrop-blur-sm pointer-events-auto" role="status" aria-live="polite">
       {result.url && <img src={result.url} alt="" className="w-full rounded-lg" />}
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-[14px] font-bold">{result.caption}</span>
