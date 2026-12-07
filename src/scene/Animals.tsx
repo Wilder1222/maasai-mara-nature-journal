@@ -7,7 +7,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { SPECIES, SPECIES_BY_ID, type SpeciesId } from '../data/species'
 import type { Diorama, Spot } from './parse'
 import { afterFirstScreen, animalHeight, animalProbes, animalTaps, animalWhere, bodies, disposeObject, gltfLoader, spawnEffect, tuning } from './runtime'
-import { footGap, jeepRoom, PAD, roomOk, stepAside, walkable, type Foot } from './walk'
+import { footGap, jeepGap, jeepRoom, PAD, roomOk, stepAside, walkable, type Foot } from './walk'
 import type { Terrain } from './terrain'
 import { useGame, type Mood } from '../store/game'
 import { sfx } from '../audio/sound'
@@ -36,8 +36,9 @@ const MOVES: Record<SpeciesId, Record<Mood, Move>> = {
   // The threat clip carries the leap into the tree (the leopard then hides in the canopy, eyes glowing).
   leopard: { calm: { motion: 'none', duration: 2.2, clip: 'calm' }, angry: { motion: 'perch', duration: 5.0, clip: 'angry' } },
   zebra: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'circle', distance: 0.45, duration: 2.8, clip: 'angry', herd: true } },
-  // ReactAngry is a 0.53 s gallop cycle (canine 33): looped for the sprint.
-  cheetah: { calm: { motion: 'hop', duration: 3.2, clip: 'calm' }, angry: { motion: 'sprint', distance: 1.4, duration: 3.4, clip: 'angry', loop: true } },
+  // ReactAngry is a 0.53 s gallop cycle (canine 33): looped for the sprint, and for the bounds onto the termite mound.
+  // The hop: turn to the mound, bound up, look round on top for 5.5 s (a tap brings it down sooner), turn, bound down.
+  cheetah: { calm: { motion: 'hop', duration: 7.9, clip: 'calm' }, angry: { motion: 'sprint', distance: 1.4, duration: 3.4, clip: 'angry', loop: true } },
   hippo: { calm: { motion: 'dive', duration: 2.4, clip: 'calm' }, angry: { motion: 'rear', duration: 2.6, clip: 'angry' } },
   buffalo: { calm: { motion: 'none', duration: 2.0, clip: 'calm' }, angry: { motion: 'step', distance: 0.35, duration: 3.0, clip: 'angry', herd: true } },
   // As the buffalo: ReactAngry (1.4 s) on the way out, then the walk back.
@@ -61,8 +62,11 @@ interface Instance {
   roam: { target: THREE.Vector3 | null; wait: number; lift: number }
   /** Footprint on the ground (length along the heading, width), from the model's box; keeps it off the jeep. */
   foot: Foot
-  /** The reaction under way, fitted so it stays clear of the jeep: distance scale, mirrored (-1) or not. */
-  fit: { scale: number; flip: number }
+  /**
+   * The reaction under way, fitted so it stays clear of the jeep: distance scale, mirrored (-1) or not, and for a
+   * loop the way it sets off (radians from its heading: it turns that way first).
+   */
+  fit: { scale: number; flip: number; rot: number }
   /** Last pose of the reaction that was clear of the jeep, and how clear (the frame guard goes back to it). */
   safe: { x: number; y: number; z: number; ry: number; room: number }
   /**
@@ -72,6 +76,87 @@ interface Instance {
   nodes: THREE.Object3D[]
   acc: number
   frame: number
+  /** Where a leap onto a perch is (perchPose), so its clip changes only when that changes. */
+  seg: string
+  /** The pivot's pose when the reaction began: a reaction that starts mid-move eases out of it (blendIn). */
+  from: { x: number; y: number; z: number; rx: number; ry: number; on: boolean }
+}
+
+/**
+ * A leap onto a perch and back (s): turn to face it, run up to it (from further than `launch` away, at `speed`),
+ * bound up (arc: extra height mid-way), the stay (`stay`, looking round by `scan`), turn round, bound down to where it
+ * took off and stay there. hop: the cheetah onto the termite mound; perch: the leopard into its tree (its threat
+ * clip carries the leap; no run-up; it hides in the canopy while up there).
+ */
+const PERCH_T = {
+  hop: { turn: 0.45, up: 0.7, turnDown: 0.6, down: 0.65, arcUp: 0.25, arcDown: 0.18, scan: 0.75, stay: 5.5, launch: 0.9, speed: 1.6 },
+  perch: { turn: 0.15, up: 0.85, turnDown: 0.3, down: 1.0, arcUp: 0.2, arcDown: 0.15, scan: 0, stay: 2.7, launch: Infinity, speed: 1 },
+}
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+/**
+ * Where the leap takes off, in the home's frame: `run` units towards the perch (0: from where it stands), `runY` the
+ * ground there above the home's ground; `runG` that ground every RUN_STEP along the run-up (its feet follow the dips
+ * and rises on the way); `runT` the run-up's seconds, `dur` the whole move with the full stay.
+ */
+interface LeapPlan { run: number; runX: number; runZ: number; runY: number; runG: number[]; runT: number; dur: number }
+const RUN_STEP = 0.1
+function leapPlan(motion: 'hop' | 'perch', local: THREE.Vector3, groundAt?: (x: number, z: number) => number): LeapPlan {
+  const T = PERCH_T[motion], horiz = Math.hypot(local.x, local.z)
+  const run = horiz > T.launch + 0.05 ? horiz - T.launch : 0
+  const runX = horiz > 0 ? (local.x / horiz) * run : 0, runZ = horiz > 0 ? (local.z / horiz) * run : 0
+  const n = Math.max(1, Math.ceil(run / RUN_STEP))
+  const runG = Array.from({ length: n + 1 }, (_, i) => (run && groundAt ? groundAt((runX * i) / n, (runZ * i) / n) : 0))
+  const runT = run / T.speed
+  return { run, runX, runZ, runY: runG[n], runG, runT, dur: T.turn + runT + T.up + T.stay + T.turnDown + T.down }
+}
+/** The ground under the run-up a share `s` (0..1) of the way along it. */
+function runGround(plan: LeapPlan, s: number) {
+  const g = plan.runG, u = Math.min(1, Math.max(0, s)) * (g.length - 1), i = Math.min(g.length - 2, Math.floor(u))
+  return g.length < 2 ? 0 : g[i] + (g[i + 1] - g[i]) * (u - i)
+}
+
+/**
+ * Pose of a leap onto a perch and back at `t` s, in the home's frame (x, y, z of the pivot, its turn ry). `local`:
+ * the perch in the home's frame; `down`: when the way down begins (s; a tap can bring it forward). It faces where it
+ * goes: the perch on the way up, away from it on the way down, so it lands facing away from the perch (and keeps that
+ * heading and place). On top it looks round (`scan`). The way up rises faster than it closes in, the way down drops
+ * later than it moves out, so the bounds clear the sides of a steep mound.
+ */
+function perchPose(motion: 'hop' | 'perch', t: number, down: number, local: THREE.Vector3, plan: LeapPlan) {
+  const T = PERCH_T[motion]
+  const lx = plan.runX, lz = plan.runZ, ly = plan.runY
+  const yawUp = Math.atan2(local.x, local.z), yawDown = Math.atan2(lx - local.x, lz - local.z)
+  const ran = T.turn + plan.runT, top = ran + T.up
+  const scanAt = (s: number) => {
+    const u = s - top, fade = Math.min(1, u / 0.6, Math.max(0, down - s) / 0.6)
+    return yawUp + T.scan * Math.sin((u / 2.6) * Math.PI * 2) * Math.max(0, fade)
+  }
+  if (t < T.turn) return { x: 0, y: 0, z: 0, ry: yawUp * ease(t / T.turn), seg: 'turn' }
+  if (t < ran) { const s = (t - T.turn) / plan.runT; return { x: lx * s, y: runGround(plan, s), z: lz * s, ry: yawUp, seg: 'run' } }
+  if (t < top) {
+    const s = (t - ran) / T.up
+    return { x: lx + (local.x - lx) * s, y: ly + (local.y - ly) * (1 - (1 - s) ** 2) + T.arcUp * Math.sin(Math.PI * s), z: lz + (local.z - lz) * s, ry: yawUp, seg: 'up' }
+  }
+  if (t < down) return { x: local.x, y: local.y, z: local.z, ry: scanAt(t), seg: 'top' }
+  if (t < down + T.turnDown) {
+    const r0 = scanAt(down)
+    return { x: local.x, y: local.y, z: local.z, ry: r0 + wrapAngle(yawDown - r0) * ease((t - down) / T.turnDown), seg: 'turnDown' }
+  }
+  const s = Math.min(1, (t - down - T.turnDown) / T.down)
+  if (s < 1) return { x: local.x + (lx - local.x) * s, y: ly + (local.y - ly) * (1 - s * s) + T.arcDown * Math.sin(Math.PI * s), z: local.z + (lz - local.z) * s, ry: yawDown, seg: 'down' }
+  return { x: lx, y: ly, z: lz, ry: yawDown, seg: 'end' }
+}
+
+/** A reaction that began while the animal was still away from its rest pose eases out of that pose in BLEND s. */
+const BLEND = 0.35
+function blendIn(inst: Instance, t: number) {
+  const f = inst.from
+  if (!f.on || t >= BLEND) return
+  const w = ease(t / BLEND), p = inst.pivot
+  p.position.set(f.x + (p.position.x - f.x) * w, f.y + (p.position.y - f.y) * w, f.z + (p.position.z - f.z) * w)
+  p.rotation.x = f.rx + (p.rotation.x - f.rx) * w
+  p.rotation.y = f.ry + wrapAngle(p.rotation.y - f.ry) * w
 }
 
 const FRUSTUM = new THREE.Frustum(), VIEW = new THREE.Matrix4(), SPHERE = new THREE.Sphere()
@@ -123,7 +208,8 @@ function makeInstance(src: GLTF | null, id: SpeciesId, spot: Spot, phase: number
   const h = HEIGHT[id] * spot.scale
   const inst: Instance = { home, pivot, model: new THREE.Group(), mixer: null, actions: {}, phase, current: null, backing: false,
     roam: { target: null, wait: 2 + phase * 9, lift: 0 }, foot: { len: h * 1.3, wid: h * 0.55 },
-    fit: { scale: 1, flip: 1 }, safe: { x: 0, y: 0, z: 0, ry: 0, room: Infinity }, nodes: [], acc: 0, frame: Math.floor(phase * 7) }
+    fit: { scale: 1, flip: 1, rot: 0 }, safe: { x: 0, y: 0, z: 0, ry: 0, room: Infinity }, nodes: [], acc: 0, frame: Math.floor(phase * 7),
+    seg: '', from: { x: 0, y: 0, z: 0, rx: 0, ry: 0, on: false } }
   if (src) {
     const model = cloneSkinned(src.scene)
     // Skinned bounds are computed through the bones, so their world matrices must be current.
@@ -249,7 +335,10 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
   const species = SPECIES_BY_ID[id]
   const instances = useMemo(() => [spot, ...herd].map((s, i) => makeInstance(src, id, s, i * 0.37, i ? `animal_${id}_${i}` : `animal_${id}`)), [src, id, spot, herd])
   const group = useMemo(() => new THREE.Group(), [])
-  const fsm = useRef<{ phase: Phase; taps: number[]; t: number; dur: number; mood: Mood; until: number }>({ phase: 'idle', taps: [], t: 0, dur: 1, mood: 'calm', until: 0 })
+  // down: for a leap onto the perch, when the way down begins (s); after: a reaction asked for while up there, started
+  // once it is back on the ground.
+  const fsm = useRef<{ phase: Phase; taps: number[]; t: number; dur: number; mood: Mood; until: number; down: number; after: Mood | null; leap: LeapPlan | null }>(
+    { phase: 'idle', taps: [], t: 0, dur: 1, mood: 'calm', until: 0, down: 0, after: null, leap: null })
   const look = useRef<{ yaw: number; until: number } | null>(null)
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), w: new THREE.Vector3() }), [])
   const alert = useGame(s => s.alert)
@@ -284,13 +373,43 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
     // A reaction on the spot lasts as long as its clip, so the clip is not cut off half-way.
     const clip = move.clip && move.clip !== 'walk' ? lead.actions[move.clip]?.getClip() : undefined
     f.dur = move.motion === 'none' && clip ? THREE.MathUtils.clamp(clip.duration, 1.5, 4.5) : move.duration
-    // A reaction starts where the animal stands: it stops roaming first.
-    instances.forEach(i => { i.roam.target = null })
+    f.after = null
+    // A reaction starts where the animal stands: it stops roaming first. One that starts mid-move (the hippo still
+    // under water, say) eases out of that pose.
+    instances.forEach(i => {
+      i.roam.target = null
+      const p = i.pivot
+      i.from = { x: p.position.x, y: p.position.y, z: p.position.z, rx: p.rotation.x, ry: p.rotation.y,
+        on: p.position.lengthSq() > 1e-6 || Math.abs(p.rotation.x) > 1e-4 || Math.abs(wrapAngle(p.rotation.y)) > 1e-3 }
+      i.seg = ''
+    })
     // Fitted to the jeep: shorter (or the other way round) if the full move would run into it or onto its road.
     instances.forEach((i, j) => {
-      i.fit = terrain && (j === 0 || move.herd) ? fitMove(terrain, i, j ? { ...move, distance: (move.distance ?? 0) * 0.8 } : move, j ? undefined : perch) : { scale: 1, flip: 1 }
+      i.fit = terrain && (j === 0 || move.herd) ? fitMove(terrain, i, j ? { ...move, distance: (move.distance ?? 0) * 0.8 } : move, j ? undefined : perch) : { scale: 1, flip: 1, rot: 0 }
       i.safe = { x: 0, y: 0, z: 0, ry: 0, room: terrain ? jeepRoom(terrain, i.home.position.x, i.home.position.z, i.home.rotation.y, i.foot) : Infinity }
+      // A loop that sets off another way than it faces: it turns into it as it starts (blendIn).
+      if (i.fit.rot) i.from.on = true
     })
+    // A leap onto the perch: where it takes off, how long it all takes, when it comes down; with no way up (the jeep in
+    // the way), a short hop on the spot.
+    f.leap = null
+    if (move.motion === 'hop' || move.motion === 'perch') {
+      const T = PERCH_T[move.motion]
+      if (!perch || lead.fit.scale < 1 || !terrain) {
+        f.dur = Math.min(f.dur, 1.4)
+        if (location.search.includes('debug')) console.info(`${id}: no way up to the perch from ${lead.home.position.toArray().map(v => v.toFixed(2))}`, fitWhy)
+      }
+      else {
+        lead.home.updateWorldMatrix(true, false)
+        const local = lead.home.worldToLocal(perch.position.clone())
+        f.leap = leapPlan(move.motion, local, groundFrom(terrain, lead.home))
+        f.dur = f.leap.dur
+        // The frame guard measures from where it stands facing the perch (as fitMove does).
+        const h0 = lead.home.position
+        lead.safe.room = Math.min(lead.safe.room, jeepRoom(terrain, h0.x, h0.z, lead.home.rotation.y + Math.atan2(local.x, local.z), lead.foot))
+      }
+      f.down = f.dur - T.turnDown - T.down
+    }
     playOnce(lead, move.clip, move.loop)
     if (move.herd) instances.slice(1).forEach(i => playOnce(i, move.clip, move.loop))
     lead.home.updateWorldMatrix(true, false)
@@ -315,7 +434,24 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
     const angry = f.taps.length >= 3
     const mood: Mood = angry ? 'angry' : 'calm'
     if (angry) f.taps = []
+    // The cheetah up on its termite mound: a tap brings it down (bounding forward, the way it faces); three quick
+    // taps make it sprint once it is down. It never starts a new move from up there.
+    const move = MOVES[id][f.mood]
+    if (f.phase === 'curious' && move.motion === 'hop' && f.leap && f.t < f.dur) {
+      const T = PERCH_T.hop
+      if (f.t < f.down) { f.down = Math.max(f.t, T.turn + f.leap.runT + T.up + 0.3); f.dur = f.down + T.turnDown + T.down }
+      if (angry) f.after = 'angry'
+      sfx.animal(id, false)
+      game.say('它从白蚁丘顶一跃而下。', 'calm')
+      return
+    }
     start(mood)
+    announce(mood)
+  }
+
+  /** The call, the passport stamp and the line that go with a reaction. */
+  const announce = (mood: Mood) => {
+    const game = useGame.getState(), angry = mood === 'angry'
     sfx.animal(id, angry)
     game.react(id, mood)
     game.say(angry ? `${species.angry}（${species.effect}）` : species.calm, angry ? 'angry' : 'calm')
@@ -324,7 +460,7 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
   useEffect(() => {
     animalTaps.set(id, tap)
     animalProbes.set(id, () => ({ phase: fsm.current.phase, mood: fsm.current.mood, clip: instances[0].current,
-      clips: Object.keys(instances[0].actions), model: !!src }))
+      clips: Object.keys(instances[0].actions), model: !!src, fit: instances[0].fit.scale, seg: instances[0].seg }))
     return () => { animalTaps.delete(id); animalProbes.delete(id) }
   })
 
@@ -360,10 +496,15 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
    * Frame guard for reactions (the jeep may drive up while one runs): a pose less clear of the jeep than the start
    * (or than PAD) is not taken; the animal holds its last clear pose instead.
    */
-  const guard = (inst: Instance) => {
+  const guard = (inst: Instance, leaping = false) => {
     if (!terrain) return
     const [x, z, yaw] = pivotPose(inst), sf = inst.safe, p = inst.pivot
-    if (jeepRoom(terrain, x, z, yaw, inst.foot) >= Math.min(PAD, sf.room) - 1e-4) { sf.x = p.position.x; sf.y = p.position.y; sf.z = p.position.z; sf.ry = p.rotation.y }
+    // Higher up than the jeep's roof (the cheetah on its mound, the leopard in its tree): nothing to hit. Leaping
+    // through the air it may pass over the road; only the jeep itself counts (as in fitMove).
+    const room = leaping && p.position.y > 0.05 ? footGap(x, z, yaw, inst.foot.len, inst.foot.wid, jeepGap) : jeepRoom(terrain, x, z, yaw, inst.foot)
+    // Turning on its own spot (before a leap) is fine too.
+    const onSpot = leaping && Math.hypot(p.position.x, p.position.z) < 1e-3
+    if (onSpot || p.position.y > OVER_JEEP || room >= Math.min(PAD, sf.room) - 1e-4) { sf.x = p.position.x; sf.y = p.position.y; sf.z = p.position.z; sf.ry = p.rotation.y }
     else { p.position.set(sf.x, sf.y, sf.z); p.rotation.y = sf.ry }
   }
 
@@ -401,12 +542,22 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
       f.t += dt
       const k = f.t / f.dur
       const lead = instances[0]
-      applyMotion(lead, move, k, perch, now, terrain)
+      const seg = applyMotion(lead, move, k, perch, now, terrain, { t: f.t, down: f.down, plan: f.leap })
+      blendIn(lead, f.t)
       turnBack(lead, move, k)
-      guard(lead)
+      guard(lead, !!f.leap)
+      // The cheetah's leap: it walks round to face the mound, bounds up and down at a gallop, looks round on top.
+      if (move.motion === 'hop' && seg && seg !== lead.seg) {
+        lead.seg = seg
+        if (seg === 'turn' || seg === 'turnDown') crossTo(lead, 'walk', { fade: 0.2 })
+        else if (seg === 'run' || seg === 'up' || seg === 'down') crossTo(lead, 'angry', { fade: 0.12, timeScale: 1.15 })
+        else if (seg === 'top') crossTo(lead, 'calm', { once: true, fade: 0.25 })
+        else if (seg === 'end') backToIdle(lead)
+      }
       if (move.herd) instances.slice(1).forEach((inst, j) => {
         const kj = Math.max(0, k - 0.08 * (j + 1))
         applyMotion(inst, { ...move, distance: (move.distance ?? 0) * 0.8 }, kj, undefined, now, terrain)
+        blendIn(inst, f.t)
         turnBack(inst, move, kj)
         guard(inst)
       })
@@ -415,15 +566,26 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
       }
       if (k >= 1) {
         instances.forEach(inst => {
+          // It keeps the place and heading it ended with (the cheetah lands at the foot of the mound, facing away
+          // from it): no snap back.
+          const [ex, ez] = pivotPose(inst)
+          if (Math.hypot(ex - inst.home.position.x, ez - inst.home.position.z) > 1e-3) {
+            const g = terrain?.height(ex, ez) ?? null
+            inst.home.position.set(ex, g === null ? inst.home.position.y + inst.pivot.position.y : g + inst.roam.lift, ez)
+          }
+          inst.home.rotation.y = wrapAngle(inst.home.rotation.y + inst.pivot.rotation.y)
           inst.pivot.position.set(0, 0, 0); inst.pivot.rotation.set(0, 0, 0); inst.model.visible = true; backToIdle(inst)
           inst.roam.wait = 3 + Math.random() * 3
         })
         if (f.phase === 'temperament') { f.phase = 'cooldown'; f.until = now + 3.5 } else f.phase = 'idle'
+        // Asked for while it was up on the mound: now it is down.
+        if (f.after) { const m = f.after; f.after = null; start(m); announce(m) }
       }
     } else if (f.phase === 'cooldown' && now > f.until) f.phase = 'idle'
     if (terrain && f.phase === 'idle' && !look.current) roamFrame(terrain, dt)
-    const lh = instances[0].home
-    if (hit.current) { hit.current.position.set(lh.position.x, lh.position.y + h * 0.5, lh.position.z); hit.current.rotation.y = lh.rotation.y }
+    // The hit box goes where the body is (up on the mound too, so it can be tapped there).
+    const lead = instances[0], [bx, bz, byaw] = pivotPose(lead)
+    if (hit.current) { hit.current.position.set(bx, lead.home.position.y + lead.pivot.position.y + h * 0.5, bz); hit.current.rotation.y = byaw }
     // Idle breathing when the model has no idle clip.
     instances.forEach(inst => {
       if (!inst.actions.idle && f.phase === 'idle') inst.model.scale.y = inst.model.scale.x * (1 + 0.012 * Math.sin(now * 2.2 + inst.phase * 6))
@@ -460,10 +622,15 @@ function Animal({ id, spot, herd, perch, src, terrain, failed }: { id: SpeciesId
 
 const FOLLOW = new THREE.Vector3()
 
-function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefined, now: number, terrain: Terrain | null) {
+/**
+ * Puts the pivot where the reaction has it at progress k. `leap`: for a leap onto the perch, the time (s) and when the
+ * way down begins. Returns the leap's segment (perchPose), or '' for the other motions.
+ */
+function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefined, now: number, terrain: Terrain | null, leap?: { t: number; down: number; plan: LeapPlan | null }): string {
+  let seg = ''
   const p = inst.pivot
   // fitMove shortened it (or turned the circle round) if the full move would reach the jeep.
-  const d = (move.distance ?? 0) * inst.fit.scale, flip = inst.fit.flip
+  const d = (move.distance ?? 0) * inst.fit.scale, flip = inst.fit.flip, rot = inst.fit.rot
   const e = Math.sin(Math.PI * Math.min(1, k))
   // Out and back: fast out to the turning point, then an eased walk back that settles at home.
   const out = k < 0.5 ? e : 1 - ease((k - 0.5) * 2)
@@ -473,18 +640,21 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
     case 'rear': p.rotation.x = -0.22 * e; p.position.y = 0.04 * e; break
     case 'dive': p.position.y = -0.18 * Math.sin(Math.PI * Math.min(1, k * 1.2)); break
     case 'circle': case 'sprint': {
-      const a = ease(k) * Math.PI * 2
-      p.position.set(Math.sin(a) * d * flip, move.motion === 'circle' ? Math.abs(Math.sin(now * 16)) * 0.03 : 0, (1 - Math.cos(a)) * d * 0.8)
-      p.rotation.y = a * flip
+      const [x, z, ry] = loop(ease(k), d, flip, rot)
+      p.position.set(x, move.motion === 'circle' ? Math.abs(Math.sin(now * 16)) * 0.03 : 0, z)
+      p.rotation.y = ry
       break
     }
     case 'hop': case 'perch': {
       // No leap at all when the way to the perch is blocked by the jeep: a hop on the spot.
-      if (!perch || inst.fit.scale < 1) { p.position.y = 0.12 * e; break }
+      if (!perch || inst.fit.scale < 1 || !leap?.plan) { p.position.y = 0.12 * e; break }
       const local = inst.home.worldToLocal(perch.position.clone())
-      const up = k < 0.2 ? ease(k / 0.2) : k > 0.8 ? ease((1 - k) / 0.2) : 1
-      p.position.set(local.x * up, local.y * up + Math.sin(Math.PI * Math.min(1, k / 0.2)) * 0.2 * (k < 0.2 ? 1 : 0), local.z * up)
-      if (move.motion === 'perch') inst.model.visible = !(k > 0.25 && k < 0.8)
+      const q = perchPose(move.motion, leap.t, leap.down, local, leap.plan)
+      p.position.set(q.x, q.y, q.z)
+      p.rotation.y = q.ry
+      seg = q.seg
+      // The leopard hides in the canopy while up there (from just after it lands until it turns to come down).
+      if (move.motion === 'perch') { const T = PERCH_T.perch; inst.model.visible = !(leap.t > T.turn + leap.plan.runT + T.up + 0.25 && leap.t < leap.down + T.turnDown) }
       break
     }
     default: break
@@ -495,6 +665,7 @@ function applyMotion(inst: Instance, move: Move, k: number, perch: Spot | undefi
     const g = terrain.height(w.x, w.z), g0 = terrain.height(inst.home.position.x, inst.home.position.z)
     if (g !== null && g0 !== null) p.position.y += g - g0
   }
+  return seg
 }
 
 /** A random walk target 0.4-1.7 units away, within the species' range of its spot and walkable all the way. */
@@ -532,18 +703,48 @@ function clearSpot(t: Terrain, inst: Instance, tile: string, water: boolean, r: 
  * Where a reaction puts the animal at progress k, in its home's frame: x, z of the pivot and its turn. `scale`
  * shortens the distance, `flip` (-1) runs a circle the other way round. Same shapes as applyMotion.
  */
-function moveAt(move: Move, k: number, scale: number, flip: number, perch: THREE.Vector3 | null): [number, number, number] {
+function moveAt(move: Move, k: number, scale: number, flip: number, perch: THREE.Vector3 | null, plan: LeapPlan | null, rot = 0): [number, number, number, number] {
   const d = (move.distance ?? 0) * scale
   const e = Math.sin(Math.PI * Math.min(1, k)), out = k < 0.5 ? e : 1 - ease((k - 0.5) * 2)
   switch (move.motion) {
-    case 'charge': case 'step': return [0, d * out, 0]
-    case 'circle': case 'sprint': { const a = ease(k) * Math.PI * 2; return [Math.sin(a) * d * flip, (1 - Math.cos(a)) * d * 0.8, a * flip] }
+    case 'charge': case 'step': return [0, d * out, 0, 0]
+    case 'circle': case 'sprint': { const [x, z, ry] = loop(ease(k), d, flip, rot); return [x, z, ry, 0] }
     case 'hop': case 'perch': {
-      if (!perch || scale < 1) return [0, 0, 0]
-      const up = k < 0.2 ? ease(k / 0.2) : k > 0.8 ? ease((1 - k) / 0.2) : 1
-      return [perch.x * up, perch.z * up, 0]
+      if (!perch || !plan || scale < 1) return [0, 0, 0, 0]
+      const T = PERCH_T[move.motion], q = perchPose(move.motion, k * plan.dur, plan.dur - T.turnDown - T.down, perch, plan)
+      return [q.x, q.z, q.ry, q.y]
     }
-    default: return [0, 0, 0]
+    default: return [0, 0, 0, 0]
+  }
+}
+
+/**
+ * The loop of a sprint or a circle at progress u (0..1), in the home's frame: it sets off straight ahead, curves round
+ * a centre `d` to its side (`flip` -1: the other side; 0.8 as deep as wide) and comes back to its spot facing the way
+ * it started. Always facing the way it runs (the loop's tangent): it never runs sideways or backwards. `rot` turns the
+ * whole loop (radians round +Y): it sets off that way.
+ */
+function loop(u: number, d: number, flip: number, rot = 0): [number, number, number] {
+  const a = u * Math.PI * 2
+  const lx = (1 - Math.cos(a)) * d * flip, lz = Math.sin(a) * d * 0.8
+  const heading = Math.atan2(Math.sin(a) * flip, Math.cos(a) * 0.8)
+  const c = Math.cos(rot), s = Math.sin(rot)
+  return [lx * c + lz * s, -lx * s + lz * c, rot + a * flip + wrapAngle(heading - a * flip)]
+}
+
+/** Why the last fitMove turned a path down (?debug log). */
+let fitWhy = ''
+
+/** How high above its own ground an animal's feet must be to pass over the jeep (0.6 tall) without touching it. */
+const OVER_JEEP = 0.65
+
+/** The ground at a point of the home's frame, above (or below) the home's own ground; 0 off the plates. */
+function groundFrom(t: Terrain, home: THREE.Object3D) {
+  const g0 = t.height(home.position.x, home.position.z) ?? home.position.y
+  const c = Math.cos(home.rotation.y), s = Math.sin(home.rotation.y)
+  return (x: number, z: number) => {
+    const g = t.height(home.position.x + x * c + z * s, home.position.z - x * s + z * c)
+    return g === null ? 0 : g - g0
   }
 }
 
@@ -554,19 +755,47 @@ function moveAt(move: Move, k: number, scale: number, flip: number, perch: THREE
  */
 function fitMove(t: Terrain, inst: Instance, move: Move, perch: Spot | undefined) {
   const h = inst.home, yaw = h.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw)
-  const local = perch && (move.motion === 'hop' || move.motion === 'perch') ? h.worldToLocal(perch.position.clone()) : null
+  const leap = move.motion === 'hop' || move.motion === 'perch' ? move.motion : null
+  const local = perch && leap ? h.worldToLocal(perch.position.clone()) : null
+  const ground = local && leap ? groundFrom(t, h) : null
+  const plan = local && leap && ground ? leapPlan(leap, local, ground) : null
   const room0 = jeepRoom(t, h.position.x, h.position.z, yaw, inst.foot)
-  const need = Math.min(PAD, room0)
-  const turns = move.motion === 'circle' || move.motion === 'sprint' ? [1, -1] : [1]
-  for (const scale of [1, 0.75, 0.5, 0.3]) for (const flip of turns) {
+  // A leap first turns on the spot to face its perch: from there it may only get clearer, as it faced before.
+  const need = Math.min(PAD, room0, local && leap ? jeepRoom(t, h.position.x, h.position.z, yaw + Math.atan2(local.x, local.z), inst.foot) : Infinity)
+  const isLoop = move.motion === 'circle' || move.motion === 'sprint'
+  const turns = isLoop ? [1, -1] : [1]
+  // A loop may set off another way than the animal faces (it turns into it first): straight ahead is tried first.
+  const Q = Math.PI / 4
+  const rots = isLoop ? [0, Q, -Q, 2 * Q, -2 * Q, 3 * Q, -3 * Q, 4 * Q] : [0]
+  const dur = plan?.dur ?? move.duration
+  // On the ground it also keeps to its own plate and off the props (a termite mound, a tree trunk), as when it roams;
+  // up in the air (a leap onto the perch) it may pass over them.
+  const r = inst.foot.wid / 2, tile = t.tileAt(h.position.x, h.position.z), free0 = t.free(h.position.x, h.position.z, r * 0.8)
+  for (const scale of [1, 0.75, 0.5, 0.3]) for (const rot of rots) for (const flip of turns) {
     let ok = true
-    for (let k = 0.04; k <= 1 && ok; k += 0.04) {
-      const [x, z, turn] = moveAt(move, k, scale, flip, local)
-      ok = jeepRoom(t, h.position.x + x * c + z * s, h.position.z - x * s + z * c, yaw + turn, inst.foot) >= need
+    // At least every 0.1 s of the move (the cheetah's bounds last 0.7 s of 8 or more).
+    const step = Math.min(0.04, 0.1 / dur)
+    for (let k = step; k <= 1 && ok; k += step) {
+      const [x, z, turn, y] = moveAt(move, k, scale, flip, local, plan, rot)
+      const wx = h.position.x + x * c + z * s, wz = h.position.z - x * s + z * c
+      // Turning on the spot before the leap goes nowhere near the jeep (the jeep waits for anything in its way).
+      if (leap && Math.hypot(x, z) < 1e-3) continue
+      // The run-up may cut across a corner of the next plate (not through water); where it takes off and lands back
+      // stays on its own plate.
+      const across = !!plan && Math.hypot(x - plan.runX, z - plan.runZ) > 1e-3
+      const off = across ? !t.tileAt(wx, wz) || t.waterAt(wx, wz) : t.tileAt(wx, wz) !== tile
+      // A leap's height counts from the ground under it (its run-up follows the ground's dips and rises).
+      const lift = leap && ground ? y - ground(x, z) : y
+      if (lift <= 0.05 && (off || (free0 && !t.free(wx, wz, r * 0.8)))) { ok = false; fitWhy = `k ${k.toFixed(2)} ground ${t.tileAt(wx, wz)}/${tile} free ${t.free(wx, wz, r * 0.8)} y ${y.toFixed(2)}` }
+      else if (leap && lift > 0.05) {
+        // In the air it may pass over the road; only the jeep itself must not be in the way (or be cleared from above).
+        ok = lift > OVER_JEEP || footGap(wx, wz, yaw + turn, inst.foot.len, inst.foot.wid, jeepGap) >= need
+        if (!ok) fitWhy = `k ${k.toFixed(2)} in the air through the jeep, y ${y.toFixed(2)}`
+      } else { ok = y > OVER_JEEP || jeepRoom(t, wx, wz, yaw + turn, inst.foot) >= need; if (!ok) fitWhy = `k ${k.toFixed(2)} jeep ${jeepRoom(t, wx, wz, yaw + turn, inst.foot).toFixed(2)} < ${need.toFixed(2)} y ${y.toFixed(2)}` }
     }
-    if (ok) return { scale, flip }
+    if (ok) return { scale, flip, rot }
   }
-  return { scale: 0, flip: 1 }
+  return { scale: 0, flip: 1, rot: 0 }
 }
 
 /** The pivot's ground position and heading in the world (home turns round +Y only). */

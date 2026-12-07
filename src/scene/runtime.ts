@@ -158,7 +158,7 @@ export function onEffect(l: Listener) { listeners.add(l); return () => { listene
 export const animalTaps = new Map<string, () => void>()
 
 /** Each animal's reaction state and current clip, for the ?debug helpers and the acceptance script. */
-export const animalProbes = new Map<string, () => { phase: string; mood: string; clip: string | null; clips: string[]; model: boolean }>()
+export const animalProbes = new Map<string, () => { phase: string; mood: string; clip: string | null; clips: string[]; model: boolean; fit?: number; seg?: string }>()
 
 /** Where each species' lead animal is now (it roams its plate), for the camera and the debug helpers. */
 export const animalWhere = new Map<string, THREE.Vector3>()

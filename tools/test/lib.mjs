@@ -1,4 +1,4 @@
-// Shared helpers of the automated checks (npm test): a static server bound to 127.0.0.1, a headless Chrome with the
+﻿// Shared helpers of the automated checks (npm test): a static server bound to 127.0.0.1, a headless Chrome with the
 // GPU on, and a page that collects errors and requests. The app is opened with ?debug, which loads the read-only
 // helpers on window.__mara (src/scene/debug.ts) and goes straight in without waiting for a click.
 import http from 'node:http'
@@ -61,7 +61,11 @@ export async function open(browser, url, { webgl = false, qs = '', viewport = { 
   const page = await context.newPage()
   const errors = [], failed = [], requests = []
   page.on('pageerror', e => errors.push(`pageerror ${e.message.slice(0, 300)}`))
-  page.on('console', m => { if (m.type() === 'error') errors.push(`console ${m.text().slice(0, 300)}`) })
+  page.on('console', m => {
+    if (m.type() === 'error') errors.push(`console ${m.text().slice(0, 300)}`)
+    // SHOWLOG=<regex>: page log lines that match go to the runner's output.
+    if (process.env.SHOWLOG && new RegExp(process.env.SHOWLOG).test(m.text())) console.log(`  [page] ${m.text().slice(0, 400)}`)
+  })
   page.on('requestfailed', r => { if (!/net::ERR_ABORTED/.test(r.failure()?.errorText ?? '')) failed.push(`${r.url().slice(-80)} ${r.failure()?.errorText}`) })
   page.on('response', r => { if (r.status() >= 400) failed.push(`${r.status()} ${r.url().slice(-80)}`) })
   page.on('request', r => requests.push(r.url()))

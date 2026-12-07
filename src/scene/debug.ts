@@ -66,6 +66,8 @@ export function installDebug({ camera, size, scene, gl, data, get, perf }: Debug
     sound() { return sfx.running() },
     /** Distance from (x, z) to the ground the jeep drives over. */
     roadGap(x: number, z: number) { return data.terrain?.roadGap(x, z) ?? null },
+    /** Ground height at (x, z) and the plate there (null off the board). */
+    ground(x: number, z: number) { const t = data.terrain; return t ? { y: t.height(x, z), tile: t.tileAt(x, z) } : null },
     /** The loading veil's list: each opening model and how much of it is in (0..1). */
     loads() { return Object.fromEntries(loadMeter.files) },
     /** Render tier now ('high' or 'lite') and whether the app may still change it. */

@@ -52,6 +52,8 @@ export async function interact({ browser, base, webgl, quick }) {
     const once = await ev(i => window.__mara.probe(i), id)
     await sleep(3200)
     for (let k = 0; k < 3; k++) { await ev(i => window.__mara.tap(i), id); await sleep(250) }
+    // The cheetah up on its mound jumps down first and sprints once it lands.
+    await page.waitForFunction(i => window.__mara.probe(i).mood === 'angry', id, { timeout: 5000 }).catch(() => {})
     await sleep(500)
     const thrice = await ev(i => window.__mara.probe(i), id)
     moods[id] = `${once.mood}/${thrice.mood}`
@@ -294,4 +296,56 @@ export async function perf({ browser, base }) {
   return [check('WebGL2 lite: draw calls a frame', p.drawCalls <= 190, `${p.drawCalls} draws, ${f.toFixed(0)} fps`)]
 }
 
-export const ALL = { load, interact, collide, herd, hatch, filedist, ui, perf }
+/**
+ * The cheetah's hop onto its termite mound: up and down facing the way it goes (never backwards), no jump between
+ * two frames (no snapping back), a second tap up there brings it down, three taps make it sprint once it lands,
+ * and the sprint runs forwards too.
+ */
+export async function cheetah({ browser, base, webgl }) {
+  const s = await open(browser, base, { webgl })
+  const { page, ev } = s
+  await waitAnimals(page)
+  await driveTo(page, 'cheetah')
+  await sleep(1500)
+  await page.waitForFunction(() => window.__mara.probe('cheetah').clip === 'idle', null, { timeout: 20000 }).catch(() => {})
+  const run = (taps) => ev(async taps => {
+    const home = window.__mara.scene().getObjectByName('animal_cheetah'), piv = home.children[0], V = home.position.constructor
+    const rows = [], t0 = performance.now(), done = new Set()
+    window.__mara.tap('cheetah')
+    await new Promise(end => {
+      const f = () => {
+        const t = (performance.now() - t0) / 1000
+        for (const [at, n] of taps) if (t >= at && !done.has(at)) { done.add(at); for (let i = 0; i < n; i++) window.__mara.tap('cheetah') }
+        piv.updateWorldMatrix(true, false)
+        const w = new V(), d = new V(); piv.getWorldPosition(w); piv.getWorldDirection(d)
+        const pr = window.__mara.probe('cheetah')
+        rows.push([w.x, w.y, w.z, d.x, d.z, pr.seg, pr.mood, pr.phase])
+        if (t < 12) requestAnimationFrame(f); else end()
+      }
+      requestAnimationFrame(f)
+    })
+    let jump = 0, back = 0, moving = 0, maxY = -9, y0 = rows[0][1]
+    const segs = new Set(), moods = new Set()
+    for (let i = 1; i < rows.length; i++) {
+      const [x, y, z, fx, fz, seg, mood] = rows[i], q = rows[i - 1], dx = x - q[0], dz = z - q[2], d = Math.hypot(dx, dz)
+      jump = Math.max(jump, Math.hypot(d, y - q[1])); maxY = Math.max(maxY, y)
+      if (d > 0.004) { moving++; if ((dx * fx + dz * fz) / d < -0.3) back++ }
+      if (seg) segs.add(seg); moods.add(mood)
+    }
+    return { jump: +jump.toFixed(3), back, moving, rise: +(maxY - y0).toFixed(2), segs: [...segs], moods: [...moods] }
+  }, taps)
+  const a = await run([[2.4, 1]])
+  await sleep(4000)
+  const b = await run([[2.4, 3]])
+  const out = [
+    check('it bounds up the mound and comes down', a.rise > 1 && a.segs.includes('top') && a.segs.includes('end'), a),
+    // A frame of a bound moves up to ~0.3 on a slow frame (0.05 s); snapping back to the ground was 0.7-2.
+    check('never moves backwards, never snaps back', a.back === 0 && b.back === 0 && a.jump < 0.5 && b.jump < 0.5, { back: [a.back, b.back], jump: [a.jump, b.jump] }),
+    check('three taps on the mound: sprint after landing', b.moods.includes('angry'), b),
+    check('no errors', !s.errors.length, s.errors.slice(0, 3)),
+  ]
+  await s.close()
+  return out
+}
+
+export const ALL = { load, interact, cheetah, collide, herd, hatch, filedist, ui, perf }
