@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="slide-size" content="1080x1920"><link rel="stylesheet" href="style.css">
+<style>
+  /* 9:16 main image (2160x3840): the landscape main image (00_main) stacked for a phone screen. Same PRD art,
+     same cream (#efdfc5) and ink, the compression figures in a band of their own. */
+  :root { --cream: #efdfc5; --ink: #2a1f16; --ink-mute: #7d6a55; --rule: rgba(70, 45, 20, 0.18);
+          --warm-deep: linear-gradient(100deg, #f0a14a 0%, #e0742c 50%, #b9481d 100%); }
+  html, body { width: 1080px; height: 1920px; background: var(--cream); }
+  body { color: var(--ink); }
+  .grad { background: var(--warm-deep); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 80% 45% at 50% 44%, rgba(255,250,240,.4) 0%, rgba(239,223,197,0) 60%, rgba(120,85,45,.16) 100%); }
+  .head { position: absolute; left: 0; right: 0; top: 118px; text-align: center; }
+  .eyebrow { background: var(--warm-deep); -webkit-background-clip: text; background-clip: text; font-size: 26px; }
+  .title { font-size: 168px; font-weight: 900; line-height: 1; letter-spacing: 0.04em; margin-top: 26px; }
+  .subtitle { font-size: 62px; font-weight: 800; margin-top: 22px; }
+  .tagline { font-size: 30px; color: var(--ink-mute); margin-top: 22px; }
+  .tagline b { color: var(--ink); font-weight: 800; }
+  /* Art 1200 wide (the board spans 7-93 % of it), centred; the margins fade into the cream as on 00_main. */
+  .art { position: absolute; left: -60px; top: 560px; width: 1200px; height: 669px;
+         -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6.5%, #000 94%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 5%, #000 96.5%, transparent 100%);
+         -webkit-mask-composite: source-in;
+                 mask-image: linear-gradient(90deg, transparent 0%, #000 6.5%, #000 94%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 5%, #000 96.5%, transparent 100%);
+                 mask-composite: intersect; }
+  .art img { width: 100%; height: 100%; display: block; }
+  .comp { position: absolute; left: 80px; right: 80px; top: 1280px; padding: 36px 44px; border-radius: 28px;
+          background: rgba(255, 250, 240, 0.55); border: 1px solid var(--rule); display: flex; align-items: center; gap: 44px; }
+  .comp .big { font-size: 144px; font-weight: 900; line-height: 0.9; letter-spacing: -0.03em; white-space: nowrap; }
+  .comp .big span { font-size: 66px; margin-left: 4px; }
+  .comp .k { font-size: 24px; font-weight: 700; color: var(--ink-mute); letter-spacing: 0.1em; }
+  .comp .row { font-size: 34px; font-weight: 800; margin-top: 8px; line-height: 1.32; white-space: nowrap; }
+  .comp .row i { font-style: normal; color: var(--ink-mute); margin-right: 10px; font-weight: 500; }
+  .comp .pkg { font-size: 23px; color: var(--ink-mute); margin-top: 14px; line-height: 1.55; white-space: nowrap; }
+  .comp .pkg b { color: var(--ink); font-weight: 800; }
+  .stats { position: absolute; left: 80px; right: 80px; top: 1660px; display: grid; grid-template-columns: repeat(4, 1fr); }
+  .stats > div { padding: 0 0 0 26px; border-left: 1px solid var(--rule); }
+  .stats > div:first-child { padding-left: 0; border-left: 0; }
+  .stats .num { font-size: 60px; }
+  .stats .unit { font-size: 28px; margin-left: 3px; color: var(--ink); }
+  .stats .label { color: var(--ink-mute); font-size: 22px; margin-top: 8px; }
+  .foot { position: absolute; left: 80px; right: 80px; bottom: 56px; font-size: 17px; color: #a08b72; line-height: 1.6; }
+</style></head>
+<body>
+  <div class="vignette"></div>
+  <div class="head">
+    <div class="eyebrow">WEBGPU 实时 3D 科普沙盘</div>
+    <div class="title">马赛马拉</div>
+    <div class="subtitle grad">3D 非洲动物世界</div>
+    <div class="tagline"><b>一张桌子</b>，装下整片马赛马拉</div>
+  </div>
+  <div class="art"><img src="../ref/concept_3x.png"></div>
+  <div class="comp">
+    <div class="big grad">138<span>×</span></div>
+    <div>
+      <div class="k">模型压缩</div>
+      <div class="row">原始 2,084 MB<br><i>→</i><span class="grad">压缩后 15.07 MB</span></div>
+      <div class="pkg">静态提交包 zip <b>17.7 MB</b><br>dist 21.67 MB · 99 个文件 · 上限 20 MB</div>
+    </div>
+  </div>
+  <div class="stats">
+    <div><span class="num grad">10</span><span class="unit">块</span><div class="label">拼图栖息地</div></div>
+    <div><span class="num grad">15</span><span class="unit">种</span><div class="label">带动画的生物</div></div>
+    <div><span class="num grad">24</span><span class="unit">h</span><div class="label">日夜 + 4 种天气</div></div>
+    <div><span class="num grad">98</span><span class="unit">fps</span><div class="label">核显实测</div></div>
+  </div>
+  <div class="foot">* 原始：36 个 Hyper3D Gen-2.5-Max 高模；压缩后：meshopt + KTX2 / WebP，45 个文件。98 fps：Intel Arc 核显 · Chrome WebGPU high · 1600×900。</div>
+</body></html>

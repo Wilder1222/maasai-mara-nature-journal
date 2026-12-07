@@ -1,0 +1,410 @@
+{
+  "schema": "2.0",
+  "config": {
+    "update_multi": true,
+    "width_mode": "default",
+    "summary": {
+      "content": "马赛马拉自然志上线｜一张桌子，装下整片马赛马拉"
+    }
+  },
+  "header": {
+    "title": {
+      "tag": "plain_text",
+      "content": "马赛马拉自然志"
+    },
+    "subtitle": {
+      "tag": "plain_text",
+      "content": "Hyper3D + Blender 建模的 3D 实时互动科普沙盘"
+    },
+    "template": "orange",
+    "text_tag_list": [
+      {
+        "tag": "text_tag",
+        "text": {
+          "tag": "plain_text",
+          "content": "新品上线"
+        },
+        "color": "orange"
+      }
+    ]
+  },
+  "body": {
+    "direction": "vertical",
+    "padding": "12px 12px 20px 12px",
+    "vertical_spacing": "12px",
+    "elements": [
+      {
+        "tag": "img",
+        "img_key": "img_v3_REPLACE_hero",
+        "alt": {
+          "tag": "plain_text",
+          "content": "马赛马拉自然志 沙盘全景"
+        },
+        "scale_type": "fit_horizontal",
+        "corner_radius": "8px",
+        "preview": true
+      },
+      {
+        "tag": "markdown",
+        "content": "**把东非大草原，搬进你的浏览器。**\n10 块拼图栖息地、10 种动物、300 只角马。点一下，它们会回应你。"
+      },
+      {
+        "tag": "column_set",
+        "flex_mode": "none",
+        "horizontal_spacing": "8px",
+        "columns": [
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "background_style": "orange-50",
+            "corner_radius": "8px",
+            "padding": "12px 8px 12px 8px",
+            "vertical_spacing": "2px",
+            "elements": [
+              {
+                "tag": "markdown",
+                "content": "## <font color='orange'>139×</font>",
+                "text_align": "center"
+              },
+              {
+                "tag": "markdown",
+                "content": "<font color='grey'>模型压缩</font>\n<font color='grey'>2,084 MB → 15.03 MB</font>",
+                "text_align": "center",
+                "text_size": "notation"
+              }
+            ]
+          },
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "background_style": "orange-50",
+            "corner_radius": "8px",
+            "padding": "12px 8px 12px 8px",
+            "vertical_spacing": "2px",
+            "elements": [
+              {
+                "tag": "markdown",
+                "content": "## <font color='orange'>1 万面</font>",
+                "text_align": "center"
+              },
+              {
+                "tag": "markdown",
+                "content": "<font color='grey'>每只动物</font>\n<font color='grey'>原始 50 万面</font>",
+                "text_align": "center",
+                "text_size": "notation"
+              }
+            ]
+          },
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "background_style": "orange-50",
+            "corner_radius": "8px",
+            "padding": "12px 8px 12px 8px",
+            "vertical_spacing": "2px",
+            "elements": [
+              {
+                "tag": "markdown",
+                "content": "## <font color='orange'>98 fps</font>",
+                "text_align": "center"
+              },
+              {
+                "tag": "markdown",
+                "content": "<font color='grey'>核显实测</font>\n<font color='grey'>浏览器实时渲染</font>",
+                "text_align": "center",
+                "text_size": "notation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "column_set",
+        "flex_mode": "none",
+        "columns": [
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "vertical_spacing": "8px",
+            "elements": [
+              {
+                "tag": "markdown",
+                "content": "**六大亮点**"
+              },
+              {
+                "tag": "column_set",
+                "flex_mode": "bisect",
+                "horizontal_spacing": "8px",
+                "columns": [
+                  {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "background_style": "grey-50",
+                    "corner_radius": "8px",
+                    "padding": "8px 8px 12px 8px",
+                    "vertical_spacing": "4px",
+                    "elements": [
+                      {
+                        "tag": "img",
+                        "img_key": "img_v3_REPLACE_model",
+                        "alt": {
+                          "tag": "plain_text",
+                          "content": "3D 建模"
+                        },
+                        "scale_type": "fit_horizontal",
+                        "corner_radius": "6px",
+                        "preview": true
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "**3D 建模**"
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "<font color='grey'>Hyper3D 生成高模，Blender 减面、绑骨骼</font>",
+                        "text_size": "notation"
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "background_style": "grey-50",
+                    "corner_radius": "8px",
+                    "padding": "8px 8px 12px 8px",
+                    "vertical_spacing": "4px",
+                    "elements": [
+                      {
+                        "tag": "img",
+                        "img_key": "img_v3_REPLACE_clay",
+                        "alt": {
+                          "tag": "plain_text",
+                          "content": "场地白模"
+                        },
+                        "scale_type": "fit_horizontal",
+                        "corner_radius": "6px",
+                        "preview": true
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "**场地白模**"
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "<font color='grey'>10 块拼图地块，在 Blender 里一块块搭出来</font>",
+                        "text_size": "notation"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "tag": "column_set",
+                "flex_mode": "bisect",
+                "horizontal_spacing": "8px",
+                "columns": [
+                  {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "background_style": "grey-50",
+                    "corner_radius": "8px",
+                    "padding": "8px 8px 12px 8px",
+                    "vertical_spacing": "4px",
+                    "elements": [
+                      {
+                        "tag": "img",
+                        "img_key": "img_v3_REPLACE_interact",
+                        "alt": {
+                          "tag": "plain_text",
+                          "content": "实时互动"
+                        },
+                        "scale_type": "fit_horizontal",
+                        "corner_radius": "6px",
+                        "preview": true
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "**实时互动**"
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "<font color='grey'>300 只角马过河；野火烧过，雨后草会长回来</font>",
+                        "text_size": "notation"
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "background_style": "grey-50",
+                    "corner_radius": "8px",
+                    "padding": "8px 8px 12px 8px",
+                    "vertical_spacing": "4px",
+                    "elements": [
+                      {
+                        "tag": "img",
+                        "img_key": "img_v3_REPLACE_time",
+                        "alt": {
+                          "tag": "plain_text",
+                          "content": "时间天气"
+                        },
+                        "scale_type": "fit_horizontal",
+                        "corner_radius": "6px",
+                        "preview": true
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "**时间天气**"
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "<font color='grey'>24 小时日夜，阵雨、沙尘、萤火随时切换</font>",
+                        "text_size": "notation"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "tag": "column_set",
+                "flex_mode": "bisect",
+                "horizontal_spacing": "8px",
+                "columns": [
+                  {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "background_style": "grey-50",
+                    "corner_radius": "8px",
+                    "padding": "8px 8px 12px 8px",
+                    "vertical_spacing": "4px",
+                    "elements": [
+                      {
+                        "tag": "img",
+                        "img_key": "img_v3_REPLACE_know",
+                        "alt": {
+                          "tag": "plain_text",
+                          "content": "知识科普"
+                        },
+                        "scale_type": "fit_horizontal",
+                        "corner_radius": "6px",
+                        "preview": true
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "**知识科普**"
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "<font color='grey'>物种科普卡、生态测验、探险护照集印章</font>",
+                        "text_size": "notation"
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "background_style": "grey-50",
+                    "corner_radius": "8px",
+                    "padding": "8px 8px 12px 8px",
+                    "vertical_spacing": "4px",
+                    "elements": [
+                      {
+                        "tag": "img",
+                        "img_key": "img_v3_REPLACE_photo",
+                        "alt": {
+                          "tag": "plain_text",
+                          "content": "拍照模式"
+                        },
+                        "scale_type": "fit_horizontal",
+                        "corner_radius": "6px",
+                        "preview": true
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "**拍照模式**"
+                      },
+                      {
+                        "tag": "markdown",
+                        "content": "<font color='grey'>移轴镜头，抓住犀牛冲撞，拍出三星照片</font>",
+                        "text_size": "notation"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "column_set",
+        "flex_mode": "bisect",
+        "horizontal_spacing": "8px",
+        "columns": [
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "elements": [
+              {
+                "tag": "button",
+                "text": {
+                  "tag": "plain_text",
+                  "content": "立即体验"
+                },
+                "type": "primary_filled",
+                "width": "fill",
+                "size": "large",
+                "behaviors": [
+                  {
+                    "type": "open_url",
+                    "default_url": "https://example.com/REPLACE-demo-url",
+                    "pc_url": "",
+                    "ios_url": "",
+                    "android_url": ""
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "elements": [
+              {
+                "tag": "button",
+                "text": {
+                  "tag": "plain_text",
+                  "content": "看 30 秒宣传片"
+                },
+                "type": "default",
+                "width": "fill",
+                "size": "large",
+                "behaviors": [
+                  {
+                    "type": "open_url",
+                    "default_url": "https://example.com/REPLACE-video-url",
+                    "pc_url": "",
+                    "ios_url": "",
+                    "android_url": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

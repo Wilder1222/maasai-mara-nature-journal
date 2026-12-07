@@ -1,0 +1,68 @@
+﻿<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .head { position: absolute; left: 120px; top: 90px; }
+  .head .h1 { font-size: 72px; margin-top: 10px; }
+  .head .h2 { margin-top: 6px; font-size: 28px; }
+  .cols { position: absolute; left: 120px; right: 120px; top: 318px; display: flex; gap: 28px; }
+  .col { flex: 1; padding: 34px 44px 30px; border: 1px solid var(--line); border-radius: 28px; background: rgba(255,255,255,.03); position: relative; }
+  .col.pick { border-color: rgba(255,170,90,.55); background: linear-gradient(180deg, rgba(255,160,80,.10), rgba(255,255,255,.02)); }
+  .badge { position: absolute; right: 30px; top: 30px; font-size: 20px; font-weight: 800; color: #1a0f05; padding: 6px 14px; border-radius: 999px; background: var(--warm); }
+  .name { font-size: 36px; font-weight: 900; }
+  .what { font-size: 22px; color: var(--mute); margin-top: 6px; height: 62px; line-height: 1.4; }
+  .hero { margin-top: 18px; }
+  .hero .num { font-size: 96px; }
+  .hero .unit { font-size: 44px; margin-left: 6px; }
+  .hero .label { margin-top: 6px; font-size: 24px; }
+  .rows { margin-top: 22px; border-top: 1px solid var(--line); }
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 24px; }
+  .row span { color: var(--mute); }
+  .row b { font-weight: 800; }
+  .use { margin-top: 18px; font-size: 24px; font-weight: 700; }
+  .use span { color: var(--mute); font-weight: 500; }
+</style></head>
+<body>
+  <div class="glow" style="width:900px;height:520px;left:510px;top:420px;background:radial-gradient(closest-side,rgba(255,170,90,.12),rgba(0,0,0,0))"></div>
+  <div class="head">
+    <div class="eyebrow">三个版本</div>
+    <div class="h1">一份代码，三种交付</div>
+    <div class="h2">玩法和交互完全一样，按设备挑模型</div>
+  </div>
+  <div class="cols">
+    <div class="col">
+      <div class="name">原始高清建模版</div>
+      <div class="what">Hyper3D 原始高模<br>每个 50 万面 · 6144 px 贴图</div>
+      <div class="hero"><span class="num warm">976</span><span class="unit">MB</span><div class="label">模型</div></div>
+      <div class="rows">
+        <div class="row"><span>面数</span><b>每个 50 万</b></div>
+        <div class="row"><span>贴图显存</span><b>1.4 GB</b></div>
+        <div class="row"><span>贴图格式</span><b>KTX2 UASTC</b></div>
+      </div>
+      <div class="use">电脑 <span>· 近看细节</span></div>
+    </div>
+    <div class="col pick">
+      <div class="badge">交付</div>
+      <div class="name">WebP 交付版</div>
+      <div class="what">减面、烘焙、meshopt 压缩<br>每只动物 1 万面 · 1024 px 贴图</div>
+      <div class="hero"><span class="num warm">15.03</span><span class="unit">MB</span><div class="label">模型（比原始小 139×）</div></div>
+      <div class="rows">
+        <div class="row"><span>面数</span><b>每只 1 万</b></div>
+        <div class="row"><span>贴图显存</span><b>450 MB</b></div>
+        <div class="row"><span>贴图格式</span><b>WebP</b></div>
+      </div>
+      <div class="use">网页 <span>· 下载最小</span></div>
+    </div>
+    <div class="col">
+      <div class="name">KTX2 显存优化版</div>
+      <div class="what">同样的模型，贴图换成 KTX2<br>在显卡里保持压缩</div>
+      <div class="hero"><span class="num warm">274.5</span><span class="unit">MB</span><div class="label">贴图显存（比 WebP 版少 39 %）</div></div>
+      <div class="rows">
+        <div class="row"><span>面数</span><b>每只 1 万</b></div>
+        <div class="row"><span>模型</span><b>15.07 MB</b></div>
+        <div class="row"><span>贴图格式</span><b>KTX2 ETC1S</b></div>
+      </div>
+      <div class="use">手机 <span>· 显存小的设备</span></div>
+    </div>
+  </div>
+  <div class="brand">马赛马拉自然志</div>
+</body></html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .board { position: absolute; width: 1380px; right: -110px; top: 170px; }
+  .board img { width: 100%; display: block; }
+  .text { position: absolute; left: 120px; top: 120px; width: 560px; }
+  .text .h2 { margin-top: 24px; font-size: 30px; }
+  .col { position: absolute; left: 120px; bottom: 120px; display: grid; grid-template-columns: auto auto; gap: 44px 72px; }
+  .col .num { font-size: 60px; }
+  .col .unit { font-size: 28px; margin-left: 4px; }
+</style></head>
+<body>
+  <div class="glow" style="width:1300px;height:520px;right:40px;top:560px;background:radial-gradient(closest-side,rgba(255,255,255,.10),rgba(0,0,0,0))"></div>
+  <div class="board"><img src="../renders/board_clay.png"></div>
+  <div class="text">
+    <div class="eyebrow">场地白模</div>
+    <div class="h1" style="margin-top:18px">Blender 里<br>一块块搭出来</div>
+    <div class="h2">高模按格子切成 10 块<br>重建顶面，修平接缝<br>再摆上道具和草丛</div>
+  </div>
+  <div class="col">
+    <div><span class="num warm">12.1</span><span class="unit">万面</span><div class="label">10 块板块地形</div></div>
+    <div><span class="num warm">26</span><span class="unit">件</span><div class="label">道具：树、岩、营地、陷阱</div></div>
+    <div><span class="num warm">300</span><span class="unit">丛</span><div class="label">草丛，每丛 300 面</div></div>
+    <div><span class="num warm">862</span><span class="unit">个</span><div class="label">路点，5 cm 一个</div></div>
+  </div>
+  <div class="brand">马赛马拉 · 3D 非洲动物世界</div>
+</body></html>

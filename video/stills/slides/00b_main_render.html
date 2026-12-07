@@ -1,0 +1,28 @@
+﻿<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  /* Alternative main image: the Blender render of the board on black. */
+  .board { position: absolute; width: 1380px; right: -100px; top: 200px; }
+  .board img { width: 100%; display: block; }
+  .text { position: absolute; left: 120px; top: 110px; }
+  .title { font-size: 150px; font-weight: 900; line-height: 1.04; letter-spacing: 0.02em; }
+  .pos { font-size: 48px; font-weight: 800; line-height: 1.32; margin-top: 30px; }
+  .tagline { font-size: 30px; color: var(--mute); margin-top: 26px; }
+  .stats { position: absolute; left: 120px; bottom: 120px; }
+</style></head>
+<body>
+  <div class="glow" style="width:1300px;height:520px;right:40px;top:560px;background:radial-gradient(closest-side,rgba(255,150,70,.32),rgba(255,150,70,0))"></div>
+  <div class="glow" style="width:900px;height:700px;right:300px;top:120px;background:radial-gradient(closest-side,rgba(255,220,170,.10),rgba(0,0,0,0))"></div>
+  <div class="board"><img src="../renders/board_color.png"></div>
+  <div class="text">
+    <div class="title">马赛马拉<br>自然志</div>
+    <div class="pos"><span class="warm">Hyper3D + Blender 建模</span><br>3D 实时互动科普沙盘</div>
+    <div class="tagline">一张桌子，装下整片马赛马拉</div>
+  </div>
+  <div class="stats">
+    <div><span class="num warm">10</span><span class="unit">块</span><div class="label">拼图栖息地</div></div>
+    <div><span class="num warm">15</span><span class="unit">种</span><div class="label">带动画的生物</div></div>
+    <div><span class="num warm">24</span><span class="unit">h</span><div class="label">日夜 + 4 种天气</div></div>
+    <div><span class="num warm">139</span><span class="unit">×</span><div class="label">模型压缩<br>2,084 MB → 15.03 MB</div></div>
+  </div>
+</body></html>

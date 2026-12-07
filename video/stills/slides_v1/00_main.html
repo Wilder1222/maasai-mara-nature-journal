@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  /* Main image on the PRD prototype art: the slide takes the art's own cream (#efdfc5), the art's edges fade
+     into it, dark ink type, a deeper warm gradient so the accent reads on cream. */
+  :root { --cream: #efdfc5; --ink: #2a1f16; --ink-mute: #7d6a55; --rule: rgba(70, 45, 20, 0.18);
+          --warm-deep: linear-gradient(100deg, #f0a14a 0%, #e0742c 50%, #b9481d 100%); }
+  html, body { background: var(--cream); }
+  body { color: var(--ink); }
+  .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 75% 70% at 50% 55%, rgba(255,250,240,.35) 0%, rgba(239,223,197,0) 60%, rgba(120,85,45,.18) 100%); }
+  .art { position: absolute; left: 210px; top: 206px; width: 1500px; height: 837px;
+         /* Fade only the margins outside the board (it spans 7-93 % across, 7-96 % down), so the art's cut-off
+            drop shadow on the left edge melts into the slide instead of ending in a line. */
+         -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6.5%, #000 94%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 5%, #000 96.5%, transparent 100%);
+         -webkit-mask-composite: source-in;
+                 mask-image: linear-gradient(90deg, transparent 0%, #000 6.5%, #000 94%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 5%, #000 96.5%, transparent 100%);
+                 mask-composite: intersect; }
+  .art img { width: 100%; height: 100%; display: block; }
+  .head { position: absolute; left: 0; right: 0; top: 56px; text-align: center; }
+  .eyebrow { background: var(--warm-deep); -webkit-background-clip: text; background-clip: text; }
+  .titles { display: flex; justify-content: center; align-items: baseline; gap: 30px; margin-top: 12px; }
+  .title { font-size: 132px; font-weight: 900; line-height: 1; letter-spacing: 0.03em; }
+  .subtitle { font-size: 60px; font-weight: 800; background: var(--warm-deep); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  /* Three numbers a side, the long label lowest: the board's side walls stand at x 324 / 1596 down to y 768. */
+  .side { position: absolute; bottom: 78px; display: flex; flex-direction: column; gap: 26px; }
+  .side.l { left: 110px; }
+  .side.r { right: 110px; text-align: right; }
+  .side .num { font-size: 62px; background: var(--warm-deep); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .side .unit { font-size: 30px; margin-left: 4px; color: var(--ink); }
+  .side .label { color: var(--ink-mute); font-size: 22px; margin-top: 6px; }
+  .side .label b { color: var(--ink); font-weight: 700; }
+  .tagline { position: absolute; left: 110px; top: 300px; font-size: 30px; line-height: 1.6; color: var(--ink-mute); }
+  .tagline b { color: var(--ink); font-weight: 800; }
+</style></head>
+<body>
+  <div class="vignette"></div>
+  <div class="art"><img src="../ref/concept_3x.png"></div>
+  <div class="head">
+    <div class="eyebrow">WEBGPU 实时 3D 科普沙盘</div>
+    <div class="titles"><div class="title">马赛马拉</div><div class="subtitle">3D 非洲动物世界</div></div>
+  </div>
+  <div class="tagline"><b>一张桌子</b><br>装下整片马赛马拉</div>
+  <div class="side l">
+    <div><span class="num">10</span><span class="unit">块</span><div class="label">拼图栖息地</div></div>
+    <div><span class="num">15</span><span class="unit">种</span><div class="label">带动画的生物</div></div>
+    <div><span class="num">24</span><span class="unit">h</span><div class="label">日夜 + 4 种天气</div></div>
+  </div>
+  <div class="side r">
+    <div><span class="num">98</span><span class="unit">fps</span><div class="label">核显实测</div></div>
+    <div><span class="num">17.7</span><span class="unit">MB</span><div class="label">静态提交包 zip</div></div>
+    <div><span class="num">138</span><span class="unit">×</span><div class="label">模型压缩：原始 <b>2,084 MB</b> → <b>15.07 MB</b></div></div>
+  </div>
+</body></html>

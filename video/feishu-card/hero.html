@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<style>
+  /* Card hero, 750x375 CSS px, rendered at 2x (1500x750, the card image limit is 1500 wide). The PRD prototype
+     art on its own cream, the slogan in the free top-left corner; the card header carries the product name. */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 750px; height: 375px; overflow: hidden; background: #efdfc5; }
+  body { position: relative; font-family: 'Noto Sans SC', 'Microsoft YaHei', sans-serif; color: #2a1f16; -webkit-font-smoothing: antialiased; }
+  .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 80% at 62% 55%, rgba(255,250,240,.35) 0%, rgba(239,223,197,0) 60%, rgba(120,85,45,.16) 100%); }
+  .art { position: absolute; left: 196px; top: 26px; width: 600px; height: 335px;
+         -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6.5%, #000 94%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 5%, #000 96.5%, transparent 100%);
+         -webkit-mask-composite: source-in; mask-composite: intersect; }
+  .art img { width: 100%; height: 100%; display: block; }
+  .slogan { position: absolute; left: 34px; top: 34px; }
+  .l1 { font-size: 46px; font-weight: 900; line-height: 1.1; letter-spacing: 0.04em; }
+  .l2 { font-size: 28px; font-weight: 800; line-height: 1.3; margin-top: 10px;
+        background: linear-gradient(100deg, #f0a14a 0%, #e0742c 50%, #b9481d 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+</style></head>
+<body>
+  <div class="vignette"></div>
+  <div class="art"><img src="../stills/ref/concept_3x.png"></div>
+  <div class="slogan"><div class="l1">一张桌子</div><div class="l2">装下整片马赛马拉</div></div>
+</body></html>

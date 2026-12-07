@@ -22,3 +22,18 @@ models/textures/
 
 # npm test reports
 test-results/
+
+# Promo video: recorded footage, rendered videos and render intermediates stay on disk
+# (the 30 s promo videos are GitHub Release assets).
+video/**/*.mp4
+video/footage/
+video/footage-hd/
+video/edit/build/
+# Inputs of the product image slides (video/stills/blender/render.py and video/capture/cap.mjs make them again)
+video/stills/renders/
+video/stills/app/
+video/stills/app_v1/
+video/stills/ref/
+# Earlier versions of the product images and the promo
+video/out/images_v1/
+video/out/v1/

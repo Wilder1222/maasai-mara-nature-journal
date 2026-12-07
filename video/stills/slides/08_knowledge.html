@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .head { position: absolute; left: 0; right: 0; top: 80px; text-align: center; }
+  .head .h2 { margin-top: 16px; }
+  .main { position: absolute; left: 120px; top: 330px; width: 1060px; height: 596px; }
+  .side { position: absolute; right: 120px; top: 330px; width: 600px; display: flex; flex-direction: column; gap: 20px; }
+  .side .shot { height: 288px; }
+  .stats { position: absolute; left: 0; right: 0; bottom: 60px; justify-content: center; }
+  .stats > div { text-align: center; padding: 0 56px; display: flex; align-items: baseline; gap: 12px; }
+  .stats .num { font-size: 44px; }
+  .stats .unit { font-size: 24px; }
+  .stats .label { margin: 0; font-size: 22px; }
+</style></head>
+<body>
+  <div class="glow" style="width:1500px;height:600px;left:200px;top:360px;background:radial-gradient(closest-side,rgba(255,170,90,.12),rgba(0,0,0,0))"></div>
+  <div class="head">
+    <div class="eyebrow">知识交互</div>
+    <div class="h1" style="margin-top:16px">点一下，它会回应你</div>
+    <div class="h2">每种动物都有脾气：轻点会好奇，连点会发怒，科普卡随即打开</div>
+  </div>
+  <div class="shot main"><img src="../app/ui_species.jpg"><div class="tag">物种科普卡<small>体型 · 食性 · 保护等级 · 实拍视频</small></div></div>
+  <div class="side">
+    <div class="shot"><img src="../app/ui_quiz.jpg" style="object-position:50% 40%"><div class="tag">生态测验</div></div>
+    <div class="shot"><img src="../app/ui_passport.jpg" style="object-position:50% 45%"><div class="tag">探险护照 · 集印章</div></div>
+  </div>
+  <div class="stats">
+    <div><span class="num warm">10</span><span class="unit">张</span><span class="label">物种科普卡</span></div>
+    <div><span class="num warm">6</span><span class="unit">道</span><span class="label">生态测验</span></div>
+    <div><span class="num warm">12</span><span class="unit">枚</span><span class="label">护照印章</span></div>
+  </div>
+</body></html>

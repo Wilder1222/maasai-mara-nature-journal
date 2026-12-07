@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .head { position: absolute; left: 120px; top: 90px; width: 680px; }
+  .head .h2 { font-size: 30px; }
+  .head .h2 { margin-top: 20px; }
+  .main { position: absolute; right: 120px; top: 90px; width: 960px; height: 540px; }
+  .pair { position: absolute; right: 120px; top: 650px; width: 960px; display: flex; gap: 20px; }
+  .pair .shot { flex: 1; height: 300px; }
+  .stats { position: absolute; left: 120px; bottom: 140px; flex-direction: column; }
+  .stats > div { padding: 0 0 34px 0; border: 0; }
+  .stats .num { font-size: 60px; }
+</style></head>
+<body>
+  <div class="glow" style="width:1100px;height:700px;right:60px;top:200px;background:radial-gradient(closest-side,rgba(255,150,70,.16),rgba(0,0,0,0))"></div>
+  <div class="head">
+    <div class="eyebrow">可交互</div>
+    <div class="h1" style="margin-top:16px">破坏会留下痕迹<br>修好会长回来</div>
+    <div class="h2">野火烧出焦土<br>下雨灭火，草从中心一圈圈长回<br>兽群会过河，也会被吓散</div>
+  </div>
+  <div class="shot main"><img src="../app/herd.jpg" style="object-position:50% 45%"><div class="tag">300 只角马过马拉河<small>点 3 下惊散</small></div></div>
+  <div class="pair">
+    <div class="shot"><img src="../app/eco_140.jpg"><div class="tag">野火 · 焦土蔓延</div></div>
+    <div class="shot"><img src="../app/eco_240.jpg"><div class="tag">雨后 · 绿波长回</div></div>
+  </div>
+  <div class="stats">
+    <div><span class="num warm">5</span><span class="unit">类</span><div class="label">破坏可修复：砍树、污水、野火、陷阱、越野</div></div>
+    <div><span class="num warm">11</span><span class="unit">站</span><div class="label">吉普车沿土路开，到站镜头自动对准动物</div></div>
+  </div>
+  <div class="brand">马赛马拉 · 3D 非洲动物世界</div>
+</body></html>

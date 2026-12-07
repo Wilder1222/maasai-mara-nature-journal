@@ -1,0 +1,27 @@
+﻿<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .head { position: absolute; left: 120px; right: 120px; top: 90px; display: flex; justify-content: space-between; align-items: flex-end; }
+  .head .h2 { text-align: right; font-size: 28px; }
+  .rows { position: absolute; left: 120px; right: 120px; top: 300px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .rows .shot { height: 330px; border-radius: 18px; }
+  .rows .tag { font-size: 24px; }
+  .row-label { position: absolute; left: 120px; font-size: 20px; color: var(--dim); letter-spacing: 0.12em; }
+</style></head>
+<body>
+  <div class="head">
+    <div><div class="eyebrow">时间 · 天气</div><div class="h1" style="margin-top:16px">24 小时日夜，4 种天气</div></div>
+    <div class="h2">拖动太阳：光影、星空、营火、车灯跟着变<br>下雨 8 秒地面湿透，雨停 30 秒晾干</div>
+  </div>
+  <div class="rows">
+    <div class="shot"><img src="../app/tod_0630.jpg"><div class="tag">06:30<small>清晨</small></div></div>
+    <div class="shot"><img src="../app/tod_1230.jpg"><div class="tag">12:30<small>正午</small></div></div>
+    <div class="shot"><img src="../app/tod_1745.jpg"><div class="tag">17:45<small>黄昏</small></div></div>
+    <div class="shot"><img src="../app/tod_2230.jpg"><div class="tag">22:30<small>星夜</small></div></div>
+    <div class="shot"><img src="../app/wx_clear.jpg"><div class="tag">晴朗微风</div></div>
+    <div class="shot"><img src="../app/wx_rain.jpg"><div class="tag">东非阵雨</div></div>
+    <div class="shot"><img src="../app/wx_dust.jpg"><div class="tag">热浪沙尘</div></div>
+    <div class="shot"><img src="../app/wx_flies.jpg"><div class="tag">星夜萤火</div></div>
+  </div>
+  <div class="brand">马赛马拉自然志</div>
+</body></html>

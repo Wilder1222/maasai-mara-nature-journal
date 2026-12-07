@@ -1,0 +1,32 @@
+﻿<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .bg { position: absolute; right: 0; top: 0; width: 1300px; height: 1080px; }
+  .bg img { width: 100%; height: 100%; object-fit: cover; object-position: 60% 50%; }
+  .bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #000 0%, rgba(0,0,0,.85) 22%, rgba(0,0,0,.25) 60%, rgba(0,0,0,.35) 100%), linear-gradient(0deg, rgba(0,0,0,.7) 0%, rgba(0,0,0,0) 35%); }
+  .left { position: absolute; left: 120px; top: 120px; }
+  .big { font-size: 320px; font-weight: 900; line-height: 0.9; letter-spacing: -0.04em; margin-top: 30px; }
+  .big span { font-size: 96px; letter-spacing: 0; margin-left: 12px; }
+  .left .h2 { margin-top: 16px; }
+  .grid { position: absolute; left: 120px; bottom: 112px; display: grid; grid-template-columns: repeat(4, 360px); gap: 0; }
+  .grid > div { padding: 0 36px; border-left: 1px solid var(--line); }
+  .grid > div:first-child { padding-left: 0; border-left: 0; }
+  .grid .num { font-size: 54px; }
+  .grid .unit { font-size: 26px; margin-left: 4px; }
+  .grid .label { font-size: 21px; }
+  .foot { bottom: 40px; }
+</style></head>
+<body>
+  <div class="bg"><img src="../app/herd.jpg"></div>
+  <div class="left">
+    <div class="eyebrow">极致性能</div>
+    <div class="big warm">98<span>fps</span></div>
+    <div class="h2">核显也跑得满：WebGPU 计算着色器 + 实例化绘制</div>
+  </div>
+  <div class="grid">
+    <div><span class="num warm">300</span><span class="unit">只</span><div class="label">GPU 兽群一起过河<br>只多 2 次绘制</div></div>
+    <div><span class="num warm">2</span><span class="unit">套</span><div class="label">WebGPU 优先<br>WebGL2 自动回退</div></div>
+    <div><span class="num warm">0</span><span class="unit">卡顿</span><div class="label">着色器预编译<br>新模型出场不掉帧</div></div>
+    <div><span class="num warm">40</span><span class="unit">fps</span><div class="label">低于此帧率 9 秒<br>自动切到 lite 档</div></div>
+  </div>
+</body></html>

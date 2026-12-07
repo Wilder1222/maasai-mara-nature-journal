@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .left { position: absolute; left: 120px; top: 120px; width: 760px; }
+  .big { font-size: 300px; font-weight: 900; line-height: 0.95; letter-spacing: -0.03em; margin-top: 30px; }
+  .big span { font-size: 150px; margin-left: 8px; }
+  .from { font-size: 44px; font-weight: 800; margin-top: 18px; }
+  .from b { color: var(--mute); font-weight: 800; }
+  .from i { font-style: normal; color: var(--dim); margin: 0 18px; }
+  .left .h2 { margin-top: 10px; font-size: 28px; }
+  .pkg { margin-top: 40px; display: flex; align-items: center; gap: 0; padding: 22px 30px; border: 1px solid var(--line); border-radius: 18px; width: fit-content; background: rgba(255,255,255,.03); }
+  .pkg .num { font-size: 64px; }
+  .pkg .unit { font-size: 30px; margin: 0 28px 0 6px; }
+  .pkg .pl { font-size: 26px; font-weight: 700; line-height: 1.45; }
+  .pkg em { font-style: normal; font-size: 20px; font-weight: 500; color: var(--mute); }
+  .pair { position: absolute; right: 60px; top: 70px; width: 1060px; display: flex; gap: 10px; }
+  .m { flex: 1; position: relative; }
+  .m img { width: 100%; display: block; filter: drop-shadow(0 30px 40px rgba(0,0,0,.7)); }
+  .m .cap { text-align: center; margin-top: -14px; }
+  .m .cap .t { font-size: 26px; font-weight: 800; }
+  .m .cap .s { font-size: 22px; color: var(--mute); margin-top: 6px; }
+  .vs { position: absolute; left: 50%; top: 210px; transform: translateX(-50%); font-size: 26px; font-weight: 800; color: var(--dim); }
+  .stats { position: absolute; left: 120px; bottom: 120px; }
+  .stats .num { font-size: 58px; }
+</style></head>
+<body>
+  <div class="glow" style="width:1000px;height:600px;right:80px;top:120px;background:radial-gradient(closest-side,rgba(255,170,90,.14),rgba(0,0,0,0))"></div>
+  <div class="left">
+    <div class="eyebrow">模型压缩</div>
+    <div class="big warm">138<span>×</span></div>
+    <div class="from"><b>原始 2,084 MB</b><i>→</i><span class="warm">压缩后 15.07 MB</span></div>
+    <div class="h2">36 个 Hyper3D 原始高模，压成整盘网页模型</div>
+    <div class="pkg"><span class="num warm">17.7</span><span class="unit">MB</span><span class="pl">静态提交包 zip<br><em>dist 21.67 MB · 99 个文件 · 上限 20 MB</em></span></div>
+  </div>
+  <div class="pair">
+    <div class="m"><img src="../renders/elephant_raw.png"><div class="cap"><div class="t">原始高模</div><div class="s">50 万面 · 6144 px 贴图 · 61 MB</div></div></div>
+    <div class="m"><img src="../renders/elephant_wire.png"><div class="cap"><div class="t warm">网页模型</div><div class="s">1 万面 · 1024 px 贴图 · 0.52 MB</div></div></div>
+  </div>
+  <div class="stats">
+    <div><span class="num warm">50</span><span class="unit">×</span><div class="label">减面，轮廓不变</div></div>
+    <div><span class="num warm">118</span><span class="unit">×</span><div class="label">单只大象体积</div></div>
+    <div><span class="num warm">−41</span><span class="unit">%</span><div class="label">KTX2 贴图显存<br>468.7 → 274.5 MB</div></div>
+    <div><span class="num warm">7.63</span><span class="unit">MB</span><div class="label">首屏下载</div></div>
+  </div>
+  <div class="foot">* 原始高模：Hyper3D Gen-2.5-Max 输出的 36 个 PBR 模型；网页模型：meshopt 几何压缩 + KTX2 / WebP 贴图，45 个文件。静态提交包：提交 0317ba2 的 npm run build 产物 dist，zip 后 17.70 MB。</div>
+</body></html>

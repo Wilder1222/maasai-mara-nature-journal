@@ -1,0 +1,31 @@
+﻿<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<style>
+  .head { position: absolute; left: 0; right: 0; top: 96px; text-align: center; }
+  .head .h2 { margin-top: 18px; }
+  .pair { position: absolute; left: 120px; right: 120px; top: 360px; display: flex; align-items: center; gap: 40px; }
+  .pair .shot { flex: 1; height: 470px; }
+  .arrow { width: 64px; flex: none; display: grid; place-items: center; }
+  .arrow svg { width: 64px; height: 64px; }
+  .stats { position: absolute; left: 0; right: 0; bottom: 104px; justify-content: center; }
+  .stats > div { text-align: center; padding: 0 72px; }
+</style></head>
+<body>
+  <div class="glow" style="width:1400px;height:500px;left:260px;top:380px;background:radial-gradient(closest-side,rgba(255,170,90,.16),rgba(0,0,0,0))"></div>
+  <div class="head">
+    <div class="eyebrow">沙盘</div>
+    <div class="h1" style="margin-top:18px">从原型图，到能玩的沙盘</div>
+    <div class="h2">PRD 里的一张概念图，做成了浏览器里实时渲染的 3D 世界</div>
+  </div>
+  <div class="pair">
+    <div class="shot"><img src="../../../models/refs/v2/0_concept_overview.jpg"><div class="tag">PRD 原型图</div></div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="#ffb067" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+    <div class="shot"><img src="../app/ui_home.jpg" style="object-position:50% 40%"><div class="tag">实际成品<small>网页实时渲染</small></div></div>
+  </div>
+  <div class="stats">
+    <div><span class="num warm">10</span><span class="unit">块</span><div class="label">拼图栖息地，严丝合缝</div></div>
+    <div><span class="num warm">11</span><span class="unit">站</span><div class="label">一条土路，吉普车一站站开</div></div>
+    <div><span class="num warm">36</span><span class="unit">个</span><div class="label">Hyper3D 高模资产</div></div>
+  </div>
+  <div class="brand">马赛马拉自然志</div>
+</body></html>
