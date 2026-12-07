@@ -10,7 +10,7 @@
 |:---:|:---:|:---:|:---:|
 | 原始模型 2,084 MB → 15.03 MB | 每只动物 50 万面 → 1 万面 | WebGPU 高画质，本机核显 | 10 块栖息地 · 15 种生物 · 24 小时 + 4 种天气 |
 
-**宣传片（30 秒）**：[压缩版](https://github.com/Wilder1222/maasai-mara-nature-journal/releases/download/v1.0.0/mara_promo_30s_share.mp4) · [高清建模版](https://github.com/Wilder1222/maasai-mara-nature-journal/releases/download/v1.0.0/mara_promo_30s_hd_share.mp4)　**下载即玩**：[Releases v1.0.0](https://github.com/Wilder1222/maasai-mara-nature-journal/releases/tag/v1.0.0)（解压 `dist.zip`，双击 `index.html`）
+**宣传片（30 秒）**：[压缩版](https://github.com/Wilder1222/maasai-mara-nature-journal/releases/download/v1.0.0/mara_promo_30s_share.mp4) · [高清建模版](https://github.com/Wilder1222/maasai-mara-nature-journal/releases/download/v1.0.0/mara_promo_30s_hd_share.mp4)　**下载即玩**：[Releases v1.0.0](https://github.com/Wilder1222/maasai-mara-nature-journal/releases/tag/v1.0.0)（下载 `maasai-mara-webp.zip` 或 `maasai-mara-ktx2.zip`，解压后双击 `index.html`）
 
 ---
 
